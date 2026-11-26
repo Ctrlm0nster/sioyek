@@ -1,6 +1,7 @@
 #include <cmath>
 
 #include "document_view.h"
+#include <QPointer>
 #include <iostream>
 #include "checksum.h"
 #include "database.h"
@@ -213,7 +214,7 @@ void DocumentView::goto_portal(Portal* link) {
         else {
             auto destination_path = checksummer->get_path(link->dst.document_checksum);
             if (destination_path) {
-                open_document(destination_path.value(), nullptr);
+                open_document(destination_path.value());
                 set_book_state(link->dst.book_state);
             }
         }
@@ -277,8 +278,25 @@ int DocumentView::get_view_width() {
     return view_width;
 }
 
+void DocumentView::set_document(Document* document) {
+    if (current_document == document) {
+        return;
+    }
+
+    disconnect(document_load_connection);
+    current_document = document;
+    if (document) {
+        document_load_connection = connect(document, &Document::load_progress, this,
+            [this, observed = QPointer<Document>(document)] {
+                if (observed && observed.data() == current_document) {
+                    emit document_load_progress();
+                }
+            }, Qt::QueuedConnection);
+    }
+}
+
 void DocumentView::set_null_document() {
-    current_document = nullptr;
+    set_document(nullptr);
     was_set_to_null = true;
 }
 
@@ -755,7 +773,6 @@ void DocumentView::reset_doc_state() {
 }
 
 void DocumentView::open_document(const std::wstring& doc_path,
-    bool* invalid_flag,
     bool load_prev_state,
     std::optional<OpenedBookState> prev_state,
     bool force_load_dimensions) {
@@ -764,25 +781,14 @@ void DocumentView::open_document(const std::wstring& doc_path,
     was_set_to_null = false;
     std::wstring canonical_path = get_canonical_path(doc_path);
 
-    if (canonical_path == L"") {
-        current_document = nullptr;
+    if (canonical_path.empty()) {
+        set_document(nullptr);
         return;
     }
 
-    //if (error_code) {
-    //	current_document = nullptr;
-    //	return;
-    //}
-
-    //document_path = cannonical_path;
-
-
-    //current_document = new Document(mupdf_context, doc_path, database);
-    //current_document = document_manager->get_document(doc_path);
-    current_document = document_manager->get_document(canonical_path);
-    //current_document->open();
-    if (!current_document->open(invalid_flag, force_load_dimensions)) {
-        current_document = nullptr;
+    set_document(document_manager->get_document(canonical_path));
+    if (!current_document->open(force_load_dimensions)) {
+        set_document(nullptr);
     }
 
     reset_doc_state();

@@ -2931,6 +2931,11 @@ public:
     void handle_generic_requirement() override{
         if (finished) return;
 
+        if (is_ready()) {
+            widget->advance_waiting_command(get_name());
+            return;
+        }
+
         timer = new QTimer();
         timer->setInterval(100);
         timer_connection = QObject::connect(timer, &QTimer::timeout, [this]() {

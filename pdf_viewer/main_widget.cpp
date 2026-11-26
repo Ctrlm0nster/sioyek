@@ -34,6 +34,7 @@
 #include <qdrag.h>
 #include <qmenu.h>
 #include <QThread>
+#include <QPointer>
 
 
 #include <QKeyEvent>
@@ -914,6 +915,7 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     scratchpad = &global_scratchpad;
 
     main_document_view = new DocumentView(db_manager, document_manager, checksummer);
+    connect(main_document_view, &DocumentView::document_load_progress, this, &MainWidget::invalidate_render);
     render_widget = new PdfViewWidget(main_document_view, pdf_renderer, config_manager, false, this);
 
     QFont label_font = QFont(get_status_font_face_name());
@@ -1006,7 +1008,22 @@ MainWidget::MainWidget(fz_context* mupdf_context,
 
     // when pdf renderer's background threads finish rendering a page or find a new search result
     // we need to update the ui
-    QObject::connect(pdf_renderer, &PdfRenderer::render_advance, this, &MainWidget::invalidate_render);
+    QObject::connect(pdf_renderer, &PdfRenderer::render_advance, this, [this] {
+        // A raster completion can replace a placeholder without changing the view.
+        // Leave view validation to navigation and other UI changes.
+        if (render_widget->is_waiting_for_visible_raster()) {
+            render_widget->update();
+        }
+        else {
+            render_widget->maybe_trigger_lookahead();
+        }
+        if (is_helper_visible() && helper_render_widget()->is_waiting_for_visible_raster()) {
+            helper_render_widget()->update();
+        }
+        if (pending_command_instance && pending_command_instance->is_ready()) {
+            advance_waiting_command(pending_command_instance->get_name());
+        }
+    });
     QObject::connect(pdf_renderer, &PdfRenderer::search_advance, this, &MainWidget::invalidate_ui);
 
     // we check periodically to see if the ui needs updating
@@ -1304,7 +1321,7 @@ MainWidget::MainWidget(fz_context* mupdf_context,
 
     grabGesture(Qt::TapAndHoldGesture, Qt::DontStartGestureOnChildren);
     grabGesture(Qt::PinchGesture, Qt::DontStartGestureOnChildren | Qt::ReceivePartialGestures);
-    QObject::connect((QGuiApplication*)QGuiApplication::instance(), &QGuiApplication::applicationStateChanged, [&](Qt::ApplicationState state) {
+    QObject::connect((QGuiApplication*)QGuiApplication::instance(), &QGuiApplication::applicationStateChanged, this, [this](Qt::ApplicationState state) {
         if ((state == Qt::ApplicationState::ApplicationSuspended) || (state == Qt::ApplicationState::ApplicationInactive)) {
             persist(true);
         }
@@ -1660,9 +1677,8 @@ void MainWidget::keyReleaseEvent(QKeyEvent* kevent) {
 }
 
 void MainWidget::validate_render() {
-    static bool is_validating_render = false;
     if (is_validating_render) return;
-    is_validating_render = true;
+    const QScopedValueRollback validating(is_validating_render, true);
     is_render_invalidated = false;
 
     if (smooth_scroll_mode) {
@@ -1793,7 +1809,7 @@ void MainWidget::validate_render() {
         render_widget->update();
     }
 
-    if (is_helper_visible() && (should_update_portal || helper_render_widget()->hasFocus() || helper_render_widget()->is_helper_waiting_for_render)) {
+    if (is_helper_visible() && (should_update_portal || helper_render_widget()->hasFocus() || helper_render_widget()->is_waiting_for_visible_raster())) {
         helper_render_widget()->update();
     }
 
@@ -1815,7 +1831,6 @@ void MainWidget::validate_render() {
             set_fixed_velocity(0, 0);
         }
     }
-    is_validating_render = false;
 }
 
 void MainWidget::validate_ui() {
@@ -2037,7 +2052,7 @@ void MainWidget::open_document(const std::wstring& path, std::optional<float> of
     }
 
     main_document_view->on_view_size_change(main_window_width, main_window_height);
-    main_document_view->open_document(path, &this->is_render_invalidated);
+    main_document_view->open_document(path);
     if (!doc()){
         // failed to open document
         return;
@@ -2121,7 +2136,7 @@ void MainWidget::open_document_at_location(const Path& path_,
     }
     std::wstring path = path_.get_path();
 
-    open_document(path, &this->is_render_invalidated, true, {}, true);
+    open_document_with_state(path, true, {}, true);
     bool has_document = main_document_view_has_document();
 
     if (has_document) {
@@ -2808,7 +2823,7 @@ void MainWidget::update_current_history_index() {
 void MainWidget::set_main_document_view_state(DocumentViewState new_view_state) {
 
     if ((!main_document_view_has_document()) || (main_document_view->get_document()->get_path() != new_view_state.document_path)) {
-        open_document(new_view_state.document_path, &this->is_ui_invalidated);
+        open_document_with_state(new_view_state.document_path);
 
         //setwindowtitle(qstring::fromstdwstring(new_view_state.document_path));
     }
@@ -3244,7 +3259,7 @@ void MainWidget::mousePressEvent(QMouseEvent* mevent) {
         last_mouse_down_document_virtual_offset = dv()->get_virtual_offset();
 
         AbsoluteDocumentPos abs_mpos = dv()->window_to_absolute_document_pos(last_mouse_down_window_pos);
-        if ((!bookmark_move_data.has_value()) && (!portal_move_data.has_value())) {
+        if (doc() && (!bookmark_move_data.has_value()) && (!portal_move_data.has_value())) {
             int bookmark_index = doc()->get_bookmark_index_at_pos(abs_mpos);
             if (bookmark_index >= 0) {
                 begin_bookmark_move(bookmark_index, abs_mpos);
@@ -3742,7 +3757,7 @@ bool MainWidget::overview_under_pos(WindowPos pos) {
     if (portal) {
         Document* dst_doc = document_manager->get_document_with_checksum(portal.value().dst.document_checksum);
         if (dst_doc) {
-            dst_doc->open(&is_render_invalidated, true);
+            dst_doc->open(true);
 
             dst_doc->load_page_dimensions(true);
             selected_portal_index = portal_index;
@@ -4396,8 +4411,7 @@ QRect MainWidget::get_helper_window_rect() {
     return QRect(helper_window_pos, helper_window_size);
 }
 
-void MainWidget::open_document(const std::wstring& doc_path,
-    bool* invalid_flag,
+void MainWidget::open_document_with_state(const std::wstring& doc_path,
     bool load_prev_state,
     std::optional<OpenedBookState> prev_state,
     bool force_load_dimensions) {
@@ -4407,7 +4421,7 @@ void MainWidget::open_document(const std::wstring& doc_path,
         main_document_view->persist();
     }
 
-    main_document_view->open_document(doc_path, invalid_flag, load_prev_state, prev_state, force_load_dimensions);
+    main_document_view->open_document(doc_path, load_prev_state, prev_state, force_load_dimensions);
 
     if (doc()) {
         document_manager->add_tab(doc()->get_path());
@@ -4444,7 +4458,7 @@ void MainWidget::dropEvent(QDropEvent* event)
 //#endif
         //handle_args(QStringList() << QApplication::applicationFilePath() << QString::fromStdWString(path));
         push_state();
-        open_document(path, &is_render_invalidated);
+        open_document_with_state(path);
     }
 }
 // #endif
@@ -4573,7 +4587,7 @@ void MainWidget::on_new_paper_added(const std::wstring& file_path) {
         dst_view_state.book_state.offset_y = 0;
         dst_view_state.book_state.zoom_level = 1;
         Document* new_doc = document_manager->get_document(file_path);
-        new_doc->open(nullptr, false, "", true);
+        new_doc->open(false, "", true);
         PagelessDocumentRect first_page_rect = new_doc->get_page_rect_no_cache(0);
         document_manager->free_document(new_doc);
 
@@ -4618,7 +4632,7 @@ void MainWidget::handle_link_click(const PdfLink& link) {
 
                 Document* linked_doc = document_manager->get_document(linked_file_path.get_path());
                 if (!linked_doc->doc) {
-                    linked_doc->open(nullptr);
+                    linked_doc->open();
                 }
 
                 if (linked_doc && linked_doc->doc) {
@@ -6536,7 +6550,7 @@ void MainWidget::handle_overview_to_portal() {
             if (destination_path) {
                 Document* doc = document_manager->get_document(destination_path.value());
                 if (doc) {
-                    doc->open(&is_render_invalidated, true);
+                    doc->open(true);
                     overview_state.absolute_offset_y = portal.dst.book_state.offset_y;
                     overview_state.doc = doc;
                     set_overview_page(overview_state);
@@ -9231,7 +9245,7 @@ void MainWidget::handle_overview_to_ruler_portal() {
         for (auto candid : candidates) {
             SmartViewCandidate smc;
             smc.doc = document_manager->get_document_with_checksum(candid.dst.document_checksum);
-            smc.doc->open(&is_render_invalidated, true);
+            smc.doc->open(true);
             smc.source_rect = candid.get_rectangle();
             smc.target_pos = AbsoluteDocumentPos{ 0, candid.dst.book_state.offset_y };
             smart_view_candidates.push_back(smc);
@@ -9410,6 +9424,21 @@ void MainWidget::show_touch_buttons_for_overview_type(std::string type) {
 }
 
 void MainWidget::set_overview_page(std::optional<OverviewState> overview) {
+    const auto previous_overview = render_widget->get_overview_page();
+    Document* previous_document = previous_overview ? previous_overview->doc : nullptr;
+    Document* document = overview ? overview->doc : nullptr;
+    if (previous_document != document) {
+        disconnect(overview_load_connection);
+        if (document) {
+            overview_load_connection = connect(document, &Document::load_progress, this,
+                [this, observed = QPointer<Document>(document)] {
+                    const auto current = render_widget->get_overview_page();
+                    if (observed && current && current->doc == observed.data()) {
+                        invalidate_render();
+                    }
+                }, Qt::QueuedConnection);
+        }
+    }
 
     if (!overview){
         render_widget->set_overview_highlights({});
@@ -9623,6 +9652,7 @@ QJsonObject MainWidget::get_json_state() {
 
         int current_page = get_current_page_number();
         result["page_number"] = get_current_page_number();
+        result["num_pages"] = doc()->num_pages();
         bool is_searching = render_widget->get_is_searching(nullptr);
         result["searching"] = is_searching;
         if (is_searching) {
@@ -9773,6 +9803,7 @@ bool MainWidget::is_render_ready(){
 }
 
 bool MainWidget::is_index_ready(){
+    if (!doc()) return true;
     return !doc()->get_is_indexing();
 }
 
@@ -10139,11 +10170,11 @@ void MainWidget::get_document_views_referencing_doc(std::wstring doc_path, std::
                 corresponding_widgets.push_back(window);
                 is_helper.push_back(false);
             }
-            if (window->helper_document_view_ && window->helper_document_view()->get_document() && (window->helper_document_view()->get_document()->get_path() == doc_path)) {
-                document_views.push_back(window->main_document_view);
-                corresponding_widgets.push_back(window);
-                is_helper.push_back(true);
-            }
+        }
+        if (window->helper_document_view_ && window->helper_document_view()->get_document() && (window->helper_document_view()->get_document()->get_path() == doc_path)) {
+            document_views.push_back(window->helper_document_view());
+            corresponding_widgets.push_back(window);
+            is_helper.push_back(true);
         }
     }
 }
@@ -10160,7 +10191,7 @@ void MainWidget::document_views_open_path(const std::vector<DocumentView*>& docu
 
     for (int i = 0; i < document_views.size(); i++) {
         if (is_helpers[i]) {
-            document_views[i]->open_document(new_path, &main_widgets[i]->is_render_invalidated);
+            document_views[i]->open_document(new_path);
         }
         else{
             main_widgets[i]->open_document(new_path);
@@ -10294,6 +10325,7 @@ bool MainWidget::is_moving_annotations(){
 
 void MainWidget::initialize_helper(){
     helper_document_view_ = new DocumentView(db_manager, document_manager, checksummer);
+    connect(helper_document_view_, &DocumentView::document_load_progress, this, &MainWidget::invalidate_render);
     helper_render_widget_ = new PdfViewWidget(helper_document_view_, pdf_renderer, config_manager, true);
 
     set_color_mode_to_system_theme();
@@ -11327,13 +11359,13 @@ void MainWidget::set_state(QJsonObject state) {
 
 
     if (state.contains("document_path")) {
-        main_document_view->open_document(state["document_path"].toString().toStdWString(), &this->is_render_invalidated);
+        main_document_view->open_document(state["document_path"].toString().toStdWString());
     }
 
     if (state.contains("document_checksum")) {
         std::optional<std::wstring> path = document_manager->get_path_from_hash(state["document_checksum"].toString().toStdString());
         if (path.has_value()) {
-            main_document_view->open_document(path.value(), &this->is_render_invalidated);
+            main_document_view->open_document(path.value());
         }
     }
 

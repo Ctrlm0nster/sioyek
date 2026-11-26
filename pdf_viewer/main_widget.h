@@ -154,7 +154,7 @@ struct WindowState;
  *
  * Key responsibilities:
  * - **Event-Driven Render Readiness**: When background MuPDF worker threads complete
- *   rasterizing visible pages, `PdfRenderer::render_advance` invokes `invalidate_render()`.
+ *   rasterizing pages, `PdfRenderer::render_advance` refreshes waiting canvases.
  *   This immediately resumes and answers waiting IPC commands and queries via
  *   `advance_waiting_command()` without periodic timer polling.
  * - **IPC Server & Scripting**: Accepts Unix domain socket commands (e.g. from command line,
@@ -386,6 +386,7 @@ public:
     // being invalid could be a latex document that is changed since being loaded). This just means that
     // the current drawing of MainWidget is not correct (for example due to moving vertically)
     bool is_render_invalidated = false;
+    bool is_validating_render = false;
 
     // determines if the UI is invalid and needs to be updated
     // this can be the case for example when updating the search progress
@@ -568,7 +569,7 @@ public:
     void handle_pending_text_command(std::wstring text);
 
     /**
-     * @brief Slot connected to PdfRenderer::render_advance signal for event-driven readiness.
+     * @brief Schedule validation after a view or UI change.
      *
      * Invalidates UI presentation, triggers lookahead evaluation, and immediately advances
      * any waiting IPC commands via advance_waiting_command().
@@ -891,7 +892,7 @@ public:
     std::optional<std::wstring> get_overview_paper_name();
     std::optional<AbsoluteRect> get_overview_source_rect();
 
-    void open_document(const std::wstring& doc_path, bool* invalid_flag, bool load_prev_state = true, std::optional<OpenedBookState> prev_state = {}, bool foce_load_dimensions = false);
+    void open_document_with_state(const std::wstring& doc_path, bool load_prev_state = true, std::optional<OpenedBookState> prev_state = {}, bool force_load_dimensions = false);
     void finish_pending_download_portal(std::wstring download_paper_name, std::wstring downloaded_file_path);
 
     std::optional<Portal> get_portal_under_absolute_pos(AbsoluteDocumentPos abspos, int* index=nullptr);
@@ -919,6 +920,7 @@ public:
     void smart_jump_to_selected_text();
     void show_text_prompt(std::wstring initial_value, std::function<void(std::wstring)> on_select);
     void show_touch_buttons_for_overview_type(std::string type);
+    QMetaObject::Connection overview_load_connection;
     void set_overview_page(std::optional<OverviewState> overview);
     std::vector<std::wstring> get_new_files_from_scan_directory();
     void scan_new_files_from_scan_directory();

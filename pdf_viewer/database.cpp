@@ -1428,16 +1428,31 @@ void DatabaseManager::split_database(const std::wstring& local_database_path, co
         insert_bookmark(hash, bookmark.description, bookmark.y_offset_, new_uuid());
     }
     for (const auto& [hash, highlight] : highlights) {
-        insert_highlight(
-            hash,
-            highlight.description,
-            highlight.selection_begin.x,
-            highlight.selection_begin.y,
-            highlight.selection_end.x,
-            highlight.selection_end.y,
-            highlight.type,
-            new_uuid()
-        );
+        if (!highlight.text_annot.empty()) {
+            insert_highlight_with_annotation(
+                hash,
+                highlight.description,
+                highlight.text_annot,
+                highlight.selection_begin.x,
+                highlight.selection_begin.y,
+                highlight.selection_end.x,
+                highlight.selection_end.y,
+                highlight.type,
+                new_uuid()
+            );
+        }
+        else {
+            insert_highlight(
+                hash,
+                highlight.description,
+                highlight.selection_begin.x,
+                highlight.selection_begin.y,
+                highlight.selection_end.x,
+                highlight.selection_end.y,
+                highlight.type,
+                new_uuid()
+            );
+        }
     }
     for (const auto& [hash, portal] : portals) {
         insert_portal(
@@ -1612,14 +1627,27 @@ void DatabaseManager::import_json(std::wstring json_file_path, CachedChecksummer
         }
 
         for (const auto& hl : new_highlights) {
-            insert_highlight(checksum,
-                hl.description,
-                hl.selection_begin.x,
-                hl.selection_begin.y,
-                hl.selection_end.x,
-                hl.selection_end.y,
-                hl.type,
-                utf8_decode(hl.uuid));
+            if (!hl.text_annot.empty()) {
+                insert_highlight_with_annotation(checksum,
+                    hl.description,
+                    hl.text_annot,
+                    hl.selection_begin.x,
+                    hl.selection_begin.y,
+                    hl.selection_end.x,
+                    hl.selection_end.y,
+                    hl.type,
+                    utf8_decode(hl.uuid));
+            }
+            else {
+                insert_highlight(checksum,
+                    hl.description,
+                    hl.selection_begin.x,
+                    hl.selection_begin.y,
+                    hl.selection_end.x,
+                    hl.selection_end.y,
+                    hl.type,
+                    utf8_decode(hl.uuid));
+            }
         }
         for (const auto& portal : new_portals) {
             insert_portal(checksum,
@@ -1724,9 +1752,9 @@ int DatabaseManager::set_version() {
 void DatabaseManager::ensure_schema_compatibility() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
     int database_file_version = get_version();
-    std::vector<std::function<void()>> migrations;
-    migrations.push_back([this]() { migrate_version_0_to_1(); });
-    migrations.push_back([this]() { migrate_version_1_to_2(); });
+    std::vector<std::function<bool()>> migrations;
+    migrations.push_back([this]() { return migrate_version_0_to_1(); });
+    migrations.push_back([this]() { return migrate_version_1_to_2(); });
 
     assert(migrations.size() == DATABASE_VERSION);
 
@@ -1737,10 +1765,11 @@ void DatabaseManager::ensure_schema_compatibility() {
         }
 
         for (int i = database_file_version; i < DATABASE_VERSION; i++) {
-            migrations[i]();
+            if (!migrations[i]()) {
+                qDebug() << "Error: Database migration step" << i << "failed. Preserving version" << get_version();
+                return;
+            }
         }
-
-        set_version();
     }
 }
 
@@ -1751,7 +1780,7 @@ bool DatabaseManager::run_schema_query(const char* query) {
     return handle_error("run_schema_query", error_code, error_message);
 }
 
-void DatabaseManager::migrate_version_1_to_2() {
+bool DatabaseManager::migrate_version_1_to_2() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
     qDebug() << "Migrating database from version 1 to 2";
 
@@ -1760,6 +1789,7 @@ void DatabaseManager::migrate_version_1_to_2() {
     queries_to_run.push_back("ALTER TABLE marks ADD COLUMN offset_x real;");
     queries_to_run.push_back("ALTER TABLE marks ADD COLUMN zoom_level real;");
     queries_to_run.push_back("ALTER TABLE opened_books ADD COLUMN document_name TEXT;");
+    queries_to_run.push_back("PRAGMA user_version = 2;");
 
     std::string transaction = "BEGIN TRANSACTION;\n";
     for (auto q : queries_to_run) {
@@ -1771,10 +1801,12 @@ void DatabaseManager::migrate_version_1_to_2() {
     if (!run_schema_query(transaction.c_str())) {
         qDebug() << "Error: Could not migrate database from version 1 to version 2, rolling back ...";
         run_schema_query("ROLLBACK;");
+        return false;
     }
+    return true;
 }
 
-void DatabaseManager::migrate_version_0_to_1() {
+bool DatabaseManager::migrate_version_0_to_1() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
     qDebug() << "Migrating database from version 0 to 1";
 
@@ -1848,6 +1880,8 @@ void DatabaseManager::migrate_version_0_to_1() {
         queries_to_run.push_back("UPDATE links set uuid='" + QUuid::createUuid().toString().toStdString() + "' where id=" + std::to_string(portal_id) + ";");
     }
 
+    queries_to_run.push_back("PRAGMA user_version = 1;");
+
     std::string transaction = "BEGIN TRANSACTION;\n";
     for (auto q : queries_to_run) {
         transaction += q + "\n";
@@ -1858,7 +1892,9 @@ void DatabaseManager::migrate_version_0_to_1() {
     if (!run_schema_query(transaction.c_str())) {
         qDebug() << "Error: Could not migrate database from version 0 to version 1, rolling back ...";
         run_schema_query("ROLLBACK;");
+        return false;
     }
+    return true;
 
     //for (int i = 0; i < queries_to_run.size(); i++) {
     //	if (!run_schema_query(queries_to_run[i].c_str())) {

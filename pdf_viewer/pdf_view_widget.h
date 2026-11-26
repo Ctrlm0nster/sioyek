@@ -166,6 +166,7 @@ private:
     std::vector<SearchResult> search_results;
     int current_search_result_index = -1;
     std::mutex search_results_mutex;
+    bool waiting_for_visible_raster = false;
     bool is_search_cancelled = true;
     bool is_searching = false;
     bool should_highlight_links = false;
@@ -251,9 +252,10 @@ protected:
     void disable_stencil();
 
     void render_transparent_background();
+    PagelessDocumentRect get_slice_document_rect(int i, int nh, int nv, float page_width, float page_height) const;
 
 public:
-    bool is_helper_waiting_for_render = false;
+    bool is_waiting_for_visible_raster() const { return waiting_for_visible_raster; }
     std::optional<QImage> cached_framebuffer;
     int last_cache_num_drawings = -1;
     float last_cache_offset_x = -1;

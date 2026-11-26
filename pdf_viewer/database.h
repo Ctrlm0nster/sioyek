@@ -118,8 +118,8 @@ public:
     int get_version();
     int set_version();
     bool run_schema_query(const char* query);
-    void migrate_version_0_to_1();
-    void migrate_version_1_to_2();
+    bool migrate_version_0_to_1();
+    bool migrate_version_1_to_2();
     bool select_all_mark_ids(std::vector<int>& mark_ids);
     bool select_all_marks(std::vector<MarkInDatabase>& marks);
     bool select_all_bookmark_ids(std::vector<int>& mark_ids);

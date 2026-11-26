@@ -571,6 +571,7 @@ void PdfViewWidget::initializePainter(QPainter* painter) {
 }
 
 void PdfViewWidget::paintScene() {
+    waiting_for_visible_raster = false;
     if (scratchpad == nullptr) my_render();
     else render_scratchpad();
 }
@@ -813,6 +814,44 @@ Document* PdfViewWidget::doc(bool overview){
     return document_view->get_document();
 }
 
+PagelessDocumentRect PdfViewWidget::get_slice_document_rect(int i, int nh, int nv, float page_width, float page_height) const {
+    if (i < 0) {
+        return PagelessDocumentRect({ 0, 0, page_width, page_height });
+    }
+    int nh_ = nh;
+    int nv_ = nv;
+    if (rotation_index % 2 == 1) {
+        std::swap(nh_, nv_);
+    }
+    int orig_h = i % nh;
+    int orig_v = i / nh;
+    int h_index = orig_h;
+    int v_index = orig_v;
+
+    if (rotation_index == 1) {
+        std::swap(h_index, v_index);
+        h_index = nv - h_index - 1;
+    }
+    else if (rotation_index == 2) {
+        h_index = nh - 1 - h_index;
+        v_index = nv - 1 - v_index;
+    }
+    else if (rotation_index == 3) {
+        std::swap(h_index, v_index);
+        v_index = nh - 1 - v_index;
+    }
+
+    float slice_width = page_width / nh_;
+    float slice_height = page_height / nv_;
+
+    return PagelessDocumentRect({
+        h_index * slice_width,
+        v_index * slice_height,
+        (h_index + 1) * slice_width,
+        (v_index + 1) * slice_height
+    });
+}
+
 bool PdfViewWidget::get_page_render_params(int page_number, bool in_overview, PageRenderParams& out) {
     if (!valid_document()) return false;
     Document* d = doc(in_overview);
@@ -851,14 +890,9 @@ bool PdfViewWidget::get_page_render_params(int page_number, bool in_overview, Pa
     for (int i = 0; i < nh * nv; i++) {
         int index = is_sliced ? i : -1;
 
-        float slice_document_width = d->get_page_width(page_number);
-        float slice_document_height = d->get_page_height(page_number);
-        PagelessDocumentRect slice_document_rect;
-        slice_document_rect.x0 = 0;
-        slice_document_rect.x1 = slice_document_width;
-        slice_document_rect.y0 = 0;
-        slice_document_rect.y1 = slice_document_height;
-        slice_document_rect = get_index_rect(slice_document_rect, i, nh, nv);
+        PagelessDocumentRect slice_document_rect = is_sliced ?
+            get_slice_document_rect(i, nh, nv, page_width, page_height) :
+            PagelessDocumentRect({ 0, 0, page_width, page_height });
 
         NormalizedWindowRect slice_window_rect = in_overview ? 
             document_to_overview_rect(DocumentRect(slice_document_rect, page_number)) :
@@ -895,6 +929,7 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
 
         int rendered_width = -1;
         int rendered_height = -1;
+        bool exact_match = false;
 
         RenderHandle texture = pdf_renderer->find_rendered_page(doc(in_overview)->get_path(),
             page_number,
@@ -905,11 +940,10 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
             zoom_level,
             devicePixelRatioF(),
             &rendered_width,
-            &rendered_height);
+            &rendered_height,
+            &exact_match);
 
-        if (is_helper && !texture){
-            is_helper_waiting_for_render = true;
-        }
+        waiting_for_visible_raster |= !exact_match;
 
 
         // when rotating, we swap nv and nh 
@@ -958,24 +992,23 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
         }
 
         if (is_sliced) {
+            int orig_h = i % nh;
+            int orig_v = i / nh;
+            h_index = orig_h;
+            v_index = orig_v;
 
             if (rotation_index == 1) {
                 std::swap(h_index, v_index);
                 h_index = nv - h_index - 1;
             }
             else if (rotation_index == 2) {
-                v_index = nv - v_index - 1;
+                h_index = nh - 1 - h_index;
+                v_index = nv - 1 - v_index;
             }
             else if (rotation_index == 3) {
                 std::swap(h_index, v_index);
+                v_index = nh - 1 - v_index;
             }
-
-
-            page_rect = { h_index * slice_width,
-                v_index * slice_height,
-                (h_index + 1) * slice_width,
-                (v_index + 1) * slice_height
-            };
 
             WindowRect page_irect;
             page_irect.x0 = ((full_page_irect.x1 - full_page_irect.x0) / nh_) * h_index;
@@ -1433,7 +1466,6 @@ void PdfViewWidget::my_render() {
         }
     }
     else {
-        is_helper_waiting_for_render = false;
         std::array<float, 3> link_highlight_color = cc3(DEFAULT_LINK_HIGHLIGHT_COLOR);
 
         for (int page : visible_pages) {

@@ -14,6 +14,8 @@
 
 #include <mupdf/fitz.h>
 #include <qobject.h>
+#include <QObject>
+#include <atomic>
 #include <qnetworkreply.h>
 #include <qjsondocument.h>
 
@@ -85,9 +87,11 @@ struct CachedPageIndex {
  * Wraps an underlying `fz_document*` handle. Worker threads access the document safely
  * through cloned contexts and reference-counted retention (`fz_keep_document`).
  */
-class Document {
+class Document : public QObject {
+    Q_OBJECT
 
 private:
+    void stop_background_threads();
 
     std::mutex drawings_mutex;
     std::map<int, std::vector<FreehandDrawing>> page_freehand_drawings;
@@ -114,7 +118,7 @@ private:
     std::map<int, std::vector<std::wstring>> cached_line_texts;
     std::deque<std::pair<int, CachedPageIndex>> cached_page_index;
 
-    bool super_fast_search_index_ready = false;
+    std::atomic<bool> super_fast_search_index_ready{false};
     // super fast index is the concatenated text of all pages along with two lists which map the
     // characters to pages and rects of those characters this index is built only if the 
     // super_fast_search config option is enabled
@@ -167,9 +171,12 @@ private:
 
     std::mutex document_indexing_mutex;
     std::optional<std::thread> document_indexing_thread = {};
-    bool is_document_indexing_required = true;
-    bool is_indexing = false;
-    bool are_highlights_loaded = false;
+    std::optional<std::thread> page_dimensions_loading_thread = {};
+    std::optional<std::thread> drawing_load_thread = {};
+    std::atomic<bool> is_document_indexing_required{true};
+    std::atomic<bool> is_page_dimensions_loading_required{true};
+    std::atomic<bool> is_indexing{false};
+    std::atomic<bool> are_highlights_loaded{false};
     bool should_render_annotations = true;
     bool should_reload_annotations = false;
 
@@ -179,7 +186,6 @@ private:
     // we do some of the document processing in a background thread (for example indexing all the
     // figures/indices and computing page heights. we use this pointer to notify the main thread when
     // processing is complete.
-    bool* invalid_flag_pointer = nullptr;
 
     int get_mark_index(char symbol);
     fz_outline* get_toc_outline();
@@ -273,20 +279,19 @@ public:
     void add_mark(char symbol, float y_offset, std::optional<float> x_offset, std::optional<float> zoom_level);
     bool remove_mark(char symbol);
     std::optional<Mark> get_mark_if_exists(char symbol);
-    ~Document();
+    ~Document() override;
     const std::vector<TocNode*>& get_toc();
     bool has_toc();
     const std::vector<std::wstring>& get_flat_toc_names();
     const std::vector<int>& get_flat_toc_pages();
     /**
      * @brief Open a PDF document from disk using MuPDF.
-     * @param invalid_flag Pointer to a boolean flag notified if the document becomes invalid during async parsing.
      * @param force_load_dimensions If true, synchronously calculates geometry for all pages.
      * @param password Optional decryption password for protected files.
      * @param temp If true, marks file as ephemeral.
      * @return True if document opened and decrypted successfully; false otherwise.
      */
-    bool open(bool* invalid_flag, bool force_load_dimensions = false, std::string password = "", bool temp = false);
+    bool open(bool force_load_dimensions = false, std::string password = "", bool temp = false);
 
     /**
      * @brief Reload the document from disk (e.g. after external LaTeX compilation).
@@ -372,9 +377,8 @@ public:
 
     /**
      * @brief Asynchronously extract and index document text, equations, and references in a background thread.
-     * @param invalid_flag Pointer to flag checked periodically for cancellation.
      */
-    void index_document(bool* invalid_flag);
+    void index_document();
 
     /**
      * @brief Stop and join any active background document indexing thread.
@@ -453,7 +457,7 @@ public:
     std::vector<PagelessDocumentRect> get_page_flat_words(int page);
     std::vector<std::vector<PagelessDocumentRect>> get_page_flat_word_chars(int page);
     void clear_document_caches();
-    void load_document_caches(bool* invalid_flag, bool force_now);
+    void load_document_caches(bool force_now);
     int reflow(int page);
     void update_highlight_add_text_annotation(const std::string& uuid, const std::wstring& text_annot);
     void update_highlight_type(const std::string& uuid, char new_type);
@@ -543,6 +547,9 @@ public:
     fz_stext_char* get_next_char_after_selection(int page_number, fz_point document_point);
 
     friend class DocumentManager;
+
+signals:
+    void load_progress();
 };
 
 class DocumentManager {

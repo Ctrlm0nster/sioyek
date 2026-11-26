@@ -335,11 +335,13 @@ public:
      * @param display_scale Device pixel ratio used for rasterization.
      * @param[out] page_width Optional output for the rendered width in pixels.
      * @param[out] page_height Optional output for the rendered height in pixels.
+     * @param[out] exact_match Optional output set to true when the requested raster is available.
      * @return The cached image handle, or zero when no raster is available.
      */
     RenderHandle find_rendered_page(std::wstring path, int page, bool should_render_annotations,
                                     int index, int num_h_slices, int num_v_slices, float zoom_level,
-                                    float display_scale, int* page_width, int* page_height);
+                                    float display_scale, int* page_width, int* page_height,
+                                    bool* exact_match = nullptr);
 
     /**
      * @brief Evict least-recently-used page responses exceeding the cache capacity.
@@ -365,8 +367,8 @@ public:
 
 signals:
     /**
-     * @brief Signal emitted on the GUI thread whenever a worker completes a render job.
-     * Triggers screen invalidation and advances waiting IPC commands immediately.
+     * @brief Notify the GUI of a completed render job.
+     * Lets waiting canvases refresh and advances waiting IPC commands.
      */
     void render_advance();
 

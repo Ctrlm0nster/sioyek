@@ -3644,21 +3644,33 @@ std::vector<SearchResult> search_regex_with_index(const std::wstring& super_fast
     std::vector<SearchResult> before_results;
     bool is_before = true;
 
+    if (min_page < 0 || min_page >= page_begin_indices.size()) {
+        return output;
+    }
+
     int offset = page_begin_indices[min_page];
+    auto search_start = super_fast_search_index.cbegin() + offset;
+    auto search_end = super_fast_search_index.cend();
 
-    std::wstring::const_iterator search_start(super_fast_search_index.begin() + offset);
-
-    std::wsmatch match;
-    int empty_tolerance = 1000;
-
+    auto flags = std::regex_constants::match_default;
+    if (offset > 0) {
+        flags |= std::regex_constants::match_not_bol;
+        flags |= std::regex_constants::match_prev_avail;
+    }
 
     int match_page = min_page;
+    int empty_tolerance = 1000;
 
-    while (std::regex_search(search_start, super_fast_search_index.cend(), match, regex)) {
-        std::deque<fz_rect> match_rects;
-        std::vector<fz_rect> compressed_match_rects;
+    for (auto it = std::wsregex_iterator(search_start, search_end, regex, flags);
+         it != std::wsregex_iterator(); ++it) {
+        const std::wsmatch& match = *it;
 
-        //int match_page = super_fast_search_index_pages[offset + match.position()];
+        int start_index = offset + match.position();
+        int end_index = start_index + match.length();
+
+        while ((match_page < page_begin_indices.size() - 1) && page_begin_indices[match_page + 1] <= start_index) {
+            match_page++;
+        }
 
         if (match_page >= begin_page) {
             is_before = false;
@@ -3666,13 +3678,6 @@ std::vector<SearchResult> search_regex_with_index(const std::wstring& super_fast
 
         if (match_page > max_page) {
             break;
-        }
-
-        int start_index = offset + match.position();
-        int end_index = offset + match.position() + match.length();
-
-        while ((match_page < page_begin_indices.size() - 1) && page_begin_indices[match_page + 1] < start_index) {
-            match_page++;
         }
 
         if (start_index < end_index) {
@@ -3696,9 +3701,6 @@ std::vector<SearchResult> search_regex_with_index(const std::wstring& super_fast
                 break;
             }
         }
-
-        offset = end_index;
-        search_start = match.suffix().first;
     }
     output.insert(output.end(), before_results.begin(), before_results.end());
     return output;

@@ -7,6 +7,8 @@
 #include <optional>
 #include <deque>
 
+#include <QObject>
+
 #include "coordinates.h"
 #include "book.h"
 
@@ -20,7 +22,15 @@ class DocumentManager;
 class ConfigManager;
 
 
-class DocumentView {
+class DocumentView : public QObject {
+    Q_OBJECT
+
+    QMetaObject::Connection document_load_connection;
+    void set_document(Document* document);
+
+signals:
+    void document_load_progress();
+
 protected:
 
     DatabaseManager* db_manager = nullptr;
@@ -79,7 +89,7 @@ public:
     bool needs_refill = false;
 
     DocumentView(DatabaseManager* db_manager, DocumentManager* document_manager, CachedChecksummer* checksummer);
-    virtual ~DocumentView();
+    ~DocumentView() override;
     float get_zoom_level();
     DocumentViewState get_state();
     PortalViewState get_checksum_state();
@@ -166,7 +176,7 @@ public:
     void move_pages(int num_pages);
     void move_screens(int num_screens);
     void reset_doc_state();
-    void open_document(const std::wstring& doc_path, bool* invalid_flag, bool load_prev_state = true, std::optional<OpenedBookState> prev_state = {}, bool foce_load_dimensions = false);
+    void open_document(const std::wstring& doc_path, bool load_prev_state = true, std::optional<OpenedBookState> prev_state = {}, bool force_load_dimensions = false);
     float get_page_offset(int page);
     void goto_offset_within_page(int page, float offset_y);
     void goto_page(int page);

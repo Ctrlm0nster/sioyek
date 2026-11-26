@@ -230,7 +230,11 @@ void PdfRenderer::add_request(std::wstring document_path,
 
 //should only be called from the main thread
 
-RenderHandle PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_render_annotations, int index, int num_h_slices, int num_v_slices, float zoom_level, float display_scale, int* page_width, int* page_height) {
+RenderHandle PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_render_annotations,
+                                             int index, int num_h_slices, int num_v_slices, float zoom_level,
+                                             float display_scale, int* page_width, int* page_height,
+                                             bool* exact_match) {
+    if (exact_match) *exact_match = false;
     //fz_document* doc = get_document_with_path(path);
     if (path.size() > 0) {
         RenderRequest req;
@@ -286,6 +290,7 @@ RenderHandle PdfRenderer::find_rendered_page(std::wstring path, int page, bool s
             }
             return try_closest_rendered_page(req, page_width, page_height);
         }
+        if (exact_match) *exact_match = true;
         return result;
     }
     return 0;

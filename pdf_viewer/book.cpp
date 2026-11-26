@@ -206,6 +206,9 @@ void Highlight::from_json(const QJsonObject& json_object)
     selection_end.y = json_object["selection_end_y"].toDouble();
     description = json_object["description"].toString().toStdWString();
     type = static_cast<char>(json_object["type"].toInt());
+    if (json_object.contains("text_annot")) {
+        text_annot = json_object["text_annot"].toString().toStdWString();
+    }
 
     load_metadata_from_json(json_object);
 }

@@ -166,23 +166,19 @@ void Document::load_document_metadata_from_db() {
         should_reload_annotations = false;
     }
     else {
-        auto checksum_thread = std::thread([&]() {
-            std::string checksum = get_checksum();
-            if ((checksummer->num_docs_with_checksum(checksum) > 1) || annotations_file_exists()) {
-                if (marks.size() == 0 && bookmarks.size() == 0 && highlights.size() == 0 && portals.size() == 0) {
-                    db_manager->select_mark(checksum, marks);
-                    db_manager->select_bookmark(checksum, bookmarks);
-                    db_manager->select_highlight(checksum, highlights);
-                    db_manager->select_links(checksum, portals);
-                }
-                // we already have a document with the same hash so there might be
-                // annotations that are not loaded
-                should_reload_annotations = true;
+        std::string checksum = get_checksum();
+        if ((checksummer->num_docs_with_checksum(checksum) > 1) || annotations_file_exists()) {
+            if (marks.size() == 0 && bookmarks.size() == 0 && highlights.size() == 0 && portals.size() == 0) {
+                db_manager->select_mark(checksum, marks);
+                db_manager->select_bookmark(checksum, bookmarks);
+                db_manager->select_highlight(checksum, highlights);
+                db_manager->select_links(checksum, portals);
             }
-            db_manager->insert_document_hash(get_path(), checksum);
-            });
-        checksum_thread.detach();
-        //checksum_thread.join();
+            // we already have a document with the same hash so there might be
+            // annotations that are not loaded
+            should_reload_annotations = true;
+        }
+        db_manager->insert_document_hash(get_path(), checksum);
     }
 }
 
@@ -967,11 +963,25 @@ unsigned int Document::get_milies_since_last_edit_time() {
     return last_modified_time.msecsTo(now);
 }
 
-Document::~Document() {
-    if (document_indexing_thread.has_value()) {
-        stop_indexing();
-        document_indexing_thread.value().join();
+void Document::stop_background_threads() {
+    is_document_indexing_required = false;
+    is_page_dimensions_loading_required = false;
+    if (document_indexing_thread.has_value() && document_indexing_thread->joinable()) {
+        document_indexing_thread->join();
+        document_indexing_thread.reset();
     }
+    if (page_dimensions_loading_thread.has_value() && page_dimensions_loading_thread->joinable()) {
+        page_dimensions_loading_thread->join();
+        page_dimensions_loading_thread.reset();
+    }
+    if (drawing_load_thread.has_value() && drawing_load_thread->joinable()) {
+        drawing_load_thread->join();
+        drawing_load_thread.reset();
+    }
+}
+
+Document::~Document() {
+    stop_background_threads();
     for (auto* node : created_top_level_toc_nodes)
         clear_toc_node(node);
 
@@ -985,16 +995,17 @@ Document::~Document() {
     }
 }
 void Document::reload(std::string password) {
+    stop_background_threads();
 
     fz_drop_document(context, doc);
     clear_document_caches();
 
     doc = nullptr;
 
-    open(invalid_flag_pointer, false, password);
+    open(false, password);
 }
 
-bool Document::open(bool* invalid_flag, bool force_load_dimensions, std::string password, bool temp) {
+bool Document::open(bool force_load_dimensions, std::string password, bool temp) {
     load_extras();
 
     last_update_time = QDateTime::currentDateTime();
@@ -1016,7 +1027,7 @@ bool Document::open(bool* invalid_flag, bool force_load_dimensions, std::string 
         }
         if ((doc != nullptr) && (!temp)) {
             //load_document_metadata_from_db();
-            load_document_caches(invalid_flag, force_load_dimensions);
+            load_document_caches(force_load_dimensions);
             return true;
         }
 
@@ -1055,6 +1066,13 @@ void Document::get_visible_pages(float doc_y_range_begin, float doc_y_range_end,
 }
 
 void Document::load_page_dimensions(bool force_load_now) {
+    if (page_dimensions_loading_thread && page_dimensions_loading_thread->joinable()) {
+        is_page_dimensions_loading_required = false;
+        page_dimensions_loading_thread->join();
+    }
+    is_page_dimensions_loading_required = true;
+    are_highlights_loaded = false;
+
     page_heights.clear();
     accum_page_heights.clear();
     page_widths.clear();
@@ -1084,7 +1102,7 @@ void Document::load_page_dimensions(bool force_load_now) {
         }
     }
 
-    auto load_page_dimensions_function = [this, n, force_load_now]() {
+    auto load_page_dimensions_function = [this, n]() {
         std::vector<float> accum_page_heights_;
         std::vector<float> page_heights_;
         std::vector<float> page_widths_;
@@ -1102,6 +1120,9 @@ void Document::load_page_dimensions(bool force_load_now) {
 
             float acc_height_ = 0.0f;
             for (int i = 0; i < n; i++) {
+                if (!is_page_dimensions_loading_required.load()) {
+                    break;
+                }
                 fz_page* page = fz_load_page(context_, doc_, i);
                 fz_page_label(context_, page, label_buffer, N);
                 page_labels_.push_back(utf8_decode(label_buffer));
@@ -1129,13 +1150,13 @@ void Document::load_page_dimensions(bool force_load_now) {
             page_widths = std::move(page_widths_);
             page_labels = std::move(page_labels_);
 
-            if (invalid_flag_pointer) {
-                *invalid_flag_pointer = true;
-            }
             page_dims_mutex.unlock();
+            emit load_progress();
 
-            fill_highlight_rects(context_, doc_);
-            detected_paper_name = detect_paper_name(context_, doc_);
+            if (is_page_dimensions_loading_required.load()) {
+                fill_highlight_rects(context_, doc_);
+                detected_paper_name = detect_paper_name(context_, doc_);
+            }
             //db_manager->set_actual_document_name(get_checksum(), detected_paper_name);
 
             fz_drop_document(context_, doc_);
@@ -1147,9 +1168,7 @@ void Document::load_page_dimensions(bool force_load_now) {
         fz_drop_context(context_);
 
         are_highlights_loaded = true;
-        if (invalid_flag_pointer) {
-            *invalid_flag_pointer = true;
-        }
+        emit load_progress();
 
     };
 
@@ -1157,8 +1176,7 @@ void Document::load_page_dimensions(bool force_load_now) {
         load_page_dimensions_function();
     }
     else {
-        auto background_page_dimensions_loading_thread = std::thread(load_page_dimensions_function);
-        background_page_dimensions_loading_thread.detach();
+        page_dimensions_loading_thread = std::thread(load_page_dimensions_function);
     }
     load_drawings_async();
 }
@@ -1362,18 +1380,20 @@ int Document::get_offset_page_number(float y_offset) {
     return (it - accum_page_heights.begin());
 }
 
-void Document::index_document(bool* invalid_flag) {
+void Document::index_document() {
     int n = num_pages();
 
     if (this->document_indexing_thread.has_value()) {
-        // if we are already indexing figures, we should wait for the previous thread to finish
-        this->document_indexing_thread.value().join();
+        stop_indexing();
+        if (this->document_indexing_thread->joinable()) {
+            this->document_indexing_thread.value().join();
+        }
     }
 
     is_document_indexing_required = true;
     is_indexing = true;
 
-    this->document_indexing_thread = std::thread([this, n, invalid_flag]() {
+    this->document_indexing_thread = std::thread([this, n]() {
         std::vector<IndexedData> local_generic_data;
         std::map<std::wstring, IndexedData> local_reference_data;
         std::map<std::wstring, std::vector<IndexedData>> local_equation_data;
@@ -1449,8 +1469,8 @@ void Document::index_document(bool* invalid_flag) {
 
         document_indexing_mutex.unlock();
         is_indexing = false;
-        if (is_document_indexing_required && invalid_flag) {
-            *invalid_flag = true;
+        if (is_document_indexing_required) {
+            emit load_progress();
         }
         });
     //thread.detach();
@@ -3237,18 +3257,18 @@ void Document::clear_document_caches() {
 }
 
 
-void Document::load_document_caches(bool* invalid_flag, bool force_now) {
+void Document::load_document_caches(bool force_now) {
 
     load_page_dimensions(force_now);
     create_toc_tree(top_level_toc_nodes);
     get_flat_toc(top_level_toc_nodes, flat_toc_names, flat_toc_pages);
-    invalid_flag_pointer = invalid_flag;
 
     // we don't need to index figures in helper documents
-    index_document(invalid_flag);
+    index_document();
 }
 
 int Document::reflow(int page) {
+    stop_background_threads();
 
     set_extra("epub_width", EPUB_WIDTH);
     set_extra("epub_height", EPUB_HEIGHT);
@@ -3276,8 +3296,7 @@ int Document::reflow(int page) {
 
     fz_layout_document(context, doc, EPUB_WIDTH, EPUB_HEIGHT, EPUB_FONT_SIZE);
 
-    bool flag = false;
-    load_document_caches(&flag, false);
+    load_document_caches(false);
 
     fz_location loc = fz_lookup_bookmark(context, doc, last_position_bookmark);
     int new_page = fz_page_number_from_location(context, doc, loc);
@@ -3609,12 +3628,13 @@ std::wstring Document::get_annotations_file_path() {
 
 
 void Document::load_drawings_async() {
-    drawings_mutex.lock();
-    auto drawing_load_thread = std::thread([&]() {
+    std::lock_guard<std::mutex> guard(drawings_mutex);
+    if (drawing_load_thread.has_value() && drawing_load_thread->joinable()) {
+        drawing_load_thread->join();
+    }
+    drawing_load_thread = std::thread([this]() {
         load_drawings();
-        });
-    drawing_load_thread.detach();
-    drawings_mutex.unlock();
+    });
 }
 
 //void Document::persist_drawings_async() {
@@ -3678,6 +3698,14 @@ void Document::load_annotations(bool sync) {
 
 
         for (int i = 0; i < updated_annotations.size(); i++) {
+            if (auto* hl = dynamic_cast<Highlight*>(updated_annotations[i])) {
+                auto it = highlight_index_map.find(hl->uuid);
+                if (it != highlight_index_map.end() && it->second >= 0 && it->second < highlights.size()) {
+                    if (hl->text_annot.empty() && !highlights[it->second].text_annot.empty()) {
+                        hl->text_annot = highlights[it->second].text_annot;
+                    }
+                }
+            }
             bool success = db_manager->update_annotation(updated_annotations[i]);
             if (success) {
                 if (dynamic_cast<BookMark*>(updated_annotations[i])) {
