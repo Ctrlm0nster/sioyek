@@ -142,6 +142,8 @@ and install the newly built main package from `build/arch/` using the
 
 #### 3. Testing
 
+CTest unit tests require `-DSIOYEK_BUILD_TESTS=ON` during configuration (e.g. `scripts/dev-build.sh -DSIOYEK_BUILD_TESTS=ON` or `cmake -S . -B build/dev -DSIOYEK_BUILD_TESTS=ON`). When tests are not enabled in the build configuration, CTest registers zero tests and `mise run test` reports an error via `--no-tests=error`.
+
 - **`mise run test`** (alias: **`check`**): Runs CTest unit tests in the development build directory (`renderer_response_state`, `modern_api_compatibility`, `mupdf_source_staging`, `mupdf_runtime`, `vulkan_rendering`, `qt_vulkan_lifecycle`). Additional CTest arguments can be passed after `--`.
 - **`mise run test-all`** (alias: **`check-all`**): Runs CTest plus all standalone regression test suites sequentially:
   1. CTest unit tests
@@ -299,6 +301,26 @@ The launcher opens `tutorial.pdf` by default. To test another document, use
 instance and saves its preferences, databases, and cache under
 `build/perf/profile`. Reuse that directory to test with the same reader state.
 For a fresh session, move the directory aside after closing the reader.
+
+For repeatable captures, run the scripted rendering workload:
+
+```sh
+mise run perf-render
+```
+
+Mise generates a synthetic scan fixture and drives page turns and cached scrolling
+in a disposable reader profile. Each trial records `perf.data.page-turns` and
+`perf.data.scroll-normal` under the printed `build/perf/render/` results directory.
+Open either file with `perf report -i <recording>`. The captures sample user-space
+CPU time in the reader and its workers. Startup and screenshot capture happen
+outside those recording windows.
+
+To compare builds, pass both executable paths. Keep each executable beside its
+matching `resources/` directory.
+
+```sh
+mise run perf-render -- --baseline /path/to/before/sioyek --candidate "$PWD/build/dev/sioyek"
+```
 
 ### Worker scheduling and performance checks
 

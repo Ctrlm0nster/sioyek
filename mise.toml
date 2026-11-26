@@ -52,7 +52,7 @@ run = "scripts/dev-run.sh"
 [tasks.test]
 description = "Run CTest unit tests in the development build directory"
 alias = ["check"]
-run = 'ctest --test-dir "${SIOYEK_BUILD_DIR:-build/dev}" --output-on-failure'
+run = 'ctest --test-dir "${SIOYEK_BUILD_DIR:-build/dev}" --output-on-failure --no-tests=error'
 
 [tasks.test-all]
 description = "Run CTest plus all standalone regression test suites"
@@ -67,7 +67,7 @@ run_all_tests() {
   local baseline="${SIOYEK_BASELINE_BIN:-$(if [ -x /usr/bin/sioyek ]; then echo /usr/bin/sioyek; else echo "$bin"; fi)}"
 
   echo "=== 1/6 CTest Unit Tests ==="
-  ctest --test-dir "${SIOYEK_BUILD_DIR:-build/dev}" --output-on-failure "$@"
+  ctest --test-dir "${SIOYEK_BUILD_DIR:-build/dev}" --output-on-failure --no-tests=error "$@"
 
   echo "=== 2/6 Default Profile Regression Test ==="
   python3 scripts/test-default-profile.py "$bin"
@@ -222,6 +222,16 @@ record_reader() {
     -o build/perf/sioyek.data -- scripts/perf-run.sh "$@"
 }
 record_reader "$@"
+'''
+
+[tasks.perf-render]
+description = "Profile scripted PDF page turns and cached scrolling separately"
+depends = ["fixtures"]
+run = '''
+python3 scripts/benchmark-rendering.py \
+  --baseline "${SIOYEK_BASELINE_BIN:-${SIOYEK_BUILD_DIR:-build/dev}/sioyek}" \
+  --pdf build/benchmark-fixtures/image-only.pdf --output build/perf/render \
+  --perf --normal-only --rounds 1 --page-turns 24 --frames 300 --captures 1 "$@"
 '''
 
 [tasks.fixtures]

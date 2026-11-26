@@ -218,7 +218,12 @@ def run_benchmark(binary_path, label):
             # Framebuffer capture
             fb1 = work / 'uncached_p10.png'
             command(instance, 'framebuffer_screenshot', str(fb1))
-            fb1_hash = hashlib.sha256(fb1.read_bytes()).hexdigest()[:12] if fb1.is_file() else "FAIL"
+            if not fb1.is_file() or fb1.stat().st_size == 0:
+                raise RuntimeError(f"[{label}] Missing or empty framebuffer capture: {fb1}")
+            fb1_hash = hashlib.sha256(fb1.read_bytes()).hexdigest()[:12]
+            st = command(instance, 'get_state_json')[0]
+            if st.get('page_number') != 10:
+                raise RuntimeError(f"[{label}] Expected page 10 after uncached jump, got {st.get('page_number')}")
             print(f"[{label}] Uncached Jump: nav_to_reply={uncached_nav_ms:.2f} ms, wait_cmd={uncached_wait_ms:.2f} ms, fb_sha={fb1_hash}", flush=True)
 
             # -------------------------------------------------------------
@@ -234,7 +239,12 @@ def run_benchmark(binary_path, label):
             cached_wait_ms = (t_reply - t_wait_start) * 1000
             fb2 = work / 'cached_p0.png'
             command(instance, 'framebuffer_screenshot', str(fb2))
-            fb2_hash = hashlib.sha256(fb2.read_bytes()).hexdigest()[:12] if fb2.is_file() else "FAIL"
+            if not fb2.is_file() or fb2.stat().st_size == 0:
+                raise RuntimeError(f"[{label}] Missing or empty framebuffer capture: {fb2}")
+            fb2_hash = hashlib.sha256(fb2.read_bytes()).hexdigest()[:12]
+            st = command(instance, 'get_state_json')[0]
+            if st.get('page_number') != 0:
+                raise RuntimeError(f"[{label}] Expected page 0 after cached jump, got {st.get('page_number')}")
             print(f"[{label}] Cached Return: nav_to_reply={cached_nav_ms:.2f} ms, wait_cmd={cached_wait_ms:.2f} ms, fb_sha={fb2_hash}", flush=True)
 
             # -------------------------------------------------------------
@@ -252,9 +262,14 @@ def run_benchmark(binary_path, label):
             search_wait_ms = (t_reply - t_wait_start) * 1000
             fb3 = work / 'search_p15.png'
             command(instance, 'framebuffer_screenshot', str(fb3))
-            fb3_hash = hashlib.sha256(fb3.read_bytes()).hexdigest()[:12] if fb3.is_file() else "FAIL"
+            if not fb3.is_file() or fb3.stat().st_size == 0:
+                raise RuntimeError(f"[{label}] Missing or empty framebuffer capture: {fb3}")
+            fb3_hash = hashlib.sha256(fb3.read_bytes()).hexdigest()[:12]
             command(instance, 'wait_for_search_to_finish')
             command(instance, 'escape')
+            st = command(instance, 'get_state_json')[0]
+            if st.get('page_number') != 15:
+                raise RuntimeError(f"[{label}] Expected page 15 after search contention jump, got {st.get('page_number')}")
             print(f"[{label}] Active Search Jump: nav_to_reply={search_nav_ms:.2f} ms, wait_cmd={search_wait_ms:.2f} ms, fb_sha={fb3_hash}", flush=True)
 
             # -------------------------------------------------------------
@@ -274,7 +289,9 @@ def run_benchmark(binary_path, label):
             ov_wide_wait_ms = (t_reply - t_wait_start) * 1000
             fb_ov1 = work / 'ov_wide_p5.png'
             command(instance, 'framebuffer_screenshot', str(fb_ov1))
-            fb_ov1_hash = hashlib.sha256(fb_ov1.read_bytes()).hexdigest()[:12] if fb_ov1.is_file() else "FAIL"
+            if not fb_ov1.is_file() or fb_ov1.stat().st_size == 0:
+                raise RuntimeError(f"[{label}] Missing or empty framebuffer capture: {fb_ov1}")
+            fb_ov1_hash = hashlib.sha256(fb_ov1.read_bytes()).hexdigest()[:12]
             print(f"[{label}] Wide Overview (Page 5, w=900): nav_to_reply={ov_wide_nav_ms:.2f} ms, wait_cmd={ov_wide_wait_ms:.2f} ms, fb_sha={fb_ov1_hash}", flush=True)
 
             # Step B: Narrow overview
@@ -292,12 +309,16 @@ def run_benchmark(binary_path, label):
             ov_narr_wait_ms = (t_reply - t_wait_start) * 1000
             fb_ov2 = work / 'ov_narr_p6.png'
             command(instance, 'framebuffer_screenshot', str(fb_ov2))
-            fb_ov2_hash = hashlib.sha256(fb_ov2.read_bytes()).hexdigest()[:12] if fb_ov2.is_file() else "FAIL"
+            if not fb_ov2.is_file() or fb_ov2.stat().st_size == 0:
+                raise RuntimeError(f"[{label}] Missing or empty framebuffer capture: {fb_ov2}")
+            fb_ov2_hash = hashlib.sha256(fb_ov2.read_bytes()).hexdigest()[:12]
             print(f"[{label}] Narrow Overview (Page 6, w=400): nav_to_reply={ov_narr_nav_ms:.2f} ms, wait_cmd={ov_narr_wait_ms:.2f} ms, fb_sha={fb_ov2_hash}", flush=True)
 
             command(instance, 'close_overview')
             command(instance, 'quit')
-            proc.wait(timeout=5)
+            exit_code = proc.wait(timeout=5)
+            if exit_code != 0:
+                raise RuntimeError(f"[{label}] Reader process exited with failure status {exit_code}")
 
             results = {
                 'uncached': {'nav_ms': uncached_nav_ms, 'wait_ms': uncached_wait_ms, 'fb_sha': fb1_hash},
@@ -397,6 +418,11 @@ def main():
     ]
 
     for title, key in scenarios:
+        b_hash = res_base[key]['fb_sha']
+        c_hash = res_cand[key]['fb_sha']
+        if b_hash == "FAIL" or c_hash == "FAIL":
+            raise RuntimeError(f"Scenario '{title}' had failed capture: base={b_hash}, cand={c_hash}")
+
         b_nav = res_base[key]['nav_ms']
         c_nav = res_cand[key]['nav_ms']
         diff_nav = b_nav - c_nav

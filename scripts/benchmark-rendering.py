@@ -7,12 +7,14 @@ Uses fullscreen temporary readers for equal viewports and restores prior focus.
 No host settings, packages, personal profiles, or compositor configuration edits.
 """
 import argparse
+from contextlib import contextmanager
 import hashlib
 import json
 import math
 import os
 from pathlib import Path
 import re
+import select
 import shutil
 import socket
 import statistics
@@ -41,6 +43,8 @@ def arguments():
                         help='Allow known upstream Qt 6.12.0 bug VUID-12478 when testing with unpatched system Qt')
     parser.add_argument('--normal-only', action='store_true',
                         help='Measure normal mode only for profiling/workload sweeps')
+    parser.add_argument('--perf', action='store_true',
+                        help='Record separate user-space CPU profiles for page turns and paced scrolling')
     parser.add_argument('--page-turns', type=int, default=0,
                         help='Visit pages 2 through N+1, then revisit up to five early pages')
     parser.add_argument('--rapid-jumps', type=int, default=0,
@@ -59,7 +63,57 @@ def arguments():
         parser.error('Rapid jumps count must be nonnegative')
     if args.rapid_destinations < 1:
         parser.error('Rapid destinations count must be positive')
+    if args.perf and shutil.which('perf') is None:
+        parser.error('--perf requires the Linux perf executable')
     return args
+
+
+@contextmanager
+def record_perf(enabled, pid, path):
+    if not enabled:
+        yield
+        return
+
+    log_path = path.with_name(path.name + '.log')
+    control_read, control_write = os.pipe()
+    ack_read, ack_write = os.pipe()
+    with (os.fdopen(control_read, 'rb') as child_control,
+          os.fdopen(control_write, 'wb', buffering=0) as control,
+          os.fdopen(ack_read, 'rb', buffering=0) as ack,
+          os.fdopen(ack_write, 'wb') as child_ack,
+          log_path.open('w') as log):
+        descriptors = (child_control.fileno(), child_ack.fileno())
+        recorder = subprocess.Popen(
+            ['perf', 'record', '--pid', str(pid), '-e', 'cpu-clock:u', '-F', '499',
+             '-m', '64', '--call-graph', 'dwarf', '--user-callchains', '--delay=-1',
+             '--control', f'fd:{descriptors[0]},{descriptors[1]}', '-o', str(path)],
+            pass_fds=descriptors, stdout=log, stderr=log)
+        child_control.close()
+        child_ack.close()
+
+        def send(command):
+            try:
+                control.write(command + b'\n')
+                if select.select([ack], [], [], 10)[0] and ack.read(16).rstrip(b'\0') == b'ack\n':
+                    return
+            except BrokenPipeError:
+                pass
+            raise RuntimeError(f'perf did not acknowledge {command.decode()}. See {log_path}')
+
+        try:
+            send(b'enable')
+            yield
+            send(b'stop')
+            try:
+                status = recorder.wait(timeout=15)
+            except subprocess.TimeoutExpired as error:
+                raise RuntimeError(f'perf did not finish writing {path}. See {log_path}') from error
+            if status:
+                raise RuntimeError(f'perf exited with status {status}. See {log_path}')
+        finally:
+            if recorder.poll() is None:
+                recorder.kill()
+                recorder.wait()
 
 
 def wire_arguments(values):
@@ -140,6 +194,12 @@ def checked_view(instance, offset):
     return state
 
 
+def warm_scroll(instance):
+    for offset in (340, 660, 500):
+        command(instance, 'set_view_state', f'0 {offset} 1.5 0')
+        command(instance, 'wait_for_renders_to_finish')
+
+
 def hypr(*args):
     return subprocess.check_output(['hyprctl', *args], text=True, timeout=10)
 
@@ -212,8 +272,10 @@ def measure_rapid_jumps(instance, pid, jump_targets):
 
 
 def measure_isolated_jump(instance, pid, reset_page, target_page):
-    """Measure how long a direct jump to target_page takes from an idle/settled state."""
+    """Measure how long a direct jump to target_page takes from an idle/settled state with comparable cache."""
     command(instance, 'set_state_json', json.dumps({'page_number': reset_page}))
+    command(instance, 'wait_for_renders_to_finish')
+    command(instance, 'reload')
     command(instance, 'wait_for_renders_to_finish')
     time.sleep(1.0)
     start = time.perf_counter()
@@ -238,6 +300,7 @@ def trial(args, backend, binary, trial_index, work):
                        SIOYEK_VULKAN_VALIDATION='1' if args.validation else '0')
     instance = f'sioyek-perf-{os.getpid()}-{trial_index}'
     result = {'backend': backend, 'round': trial_index // 2 + 1, 'samples': {}}
+    recordings = {}
     with (home / 'reader.log').open('w') as log:
         start = time.perf_counter()
         process = subprocess.Popen([str(binary), '--instance-name', instance,
@@ -279,9 +342,7 @@ def trial(args, backend, binary, trial_index, work):
             if backend != 'opengl' and 'Sioyek renderer: Vulkan' not in (home / 'reader.log').read_text():
                 raise RuntimeError('Vulkan backend was not confirmed')
             # Populate page/texture caches before the measured paced scroll.
-            for offset in (340, 660, 500):
-                command(instance, 'set_view_state', f'0 {offset} 1.5 0')
-                command(instance, 'wait_for_renders_to_finish')
+            warm_scroll(instance)
             command(instance, 'wait_for_indexing_to_finish')
             result['startup_to_index_ready_ms'] = (time.perf_counter() - start) * 1000
             time.sleep(.5)
@@ -290,7 +351,14 @@ def trial(args, backend, binary, trial_index, work):
             after = usage(process.pid)
             result['idle_cpu_s_over_1s'] = after['cpu_s'] - before['cpu_s']
             if args.page_turns:
-                turns = measure_page_turns(instance, process.pid, range(1, args.page_turns + 1))
+                recording = home / 'perf.data.page-turns'
+                with record_perf(args.perf, process.pid, recording):
+                    turns = measure_page_turns(instance, process.pid, range(1, args.page_turns + 1))
+                    if args.perf:
+                        # Readiness means the pixels are available. Allow the last queued paint to run.
+                        time.sleep(.25)
+                if args.perf:
+                    recordings['page_turns'] = str(recording.relative_to(work))
                 # Give the one-second cache collector time to expire old responses.
                 time.sleep(3)
                 settled = usage(process.pid)
@@ -299,19 +367,35 @@ def trial(args, backend, binary, trial_index, work):
                                             'settled': settled, 'revisits': revisits}
                 command(instance, 'set_view_state', '0 500 1.5 0')
             if args.rapid_jumps:
-                max_jump_page = max(1, min(31, args.page_turns if args.page_turns else 31))
-                dest_count = max(1, args.rapid_destinations)
-                destinations = [(max_jump_page * (d + 1)) // (dest_count + 1) for d in range(dest_count)]
+                initial_state = command(instance, 'get_state_json')[0]
+                doc_num_pages = initial_state.get('num_pages', args.page_turns if args.page_turns else 31)
+                max_jump_page = max(1, min(doc_num_pages, args.page_turns if args.page_turns else doc_num_pages, 31))
+                dest_count = max(1, min(args.rapid_destinations, max_jump_page))
+                if max_jump_page <= 1:
+                    destinations = [0]
+                else:
+                    destinations = sorted(list(set([(max_jump_page * (d + 1)) // (dest_count + 1) for d in range(dest_count)])))
+                    if not destinations:
+                        destinations = [0]
                 dest_trials = []
                 for d, dest_page in enumerate(destinations):
-                    stride = 7 + d * 2
-                    seq = [((i * stride + 3 + d * 5) % max_jump_page) for i in range(args.rapid_jumps - 1)]
-                    for idx in range(len(seq)):
-                        if seq[idx] == dest_page:
-                            seq[idx] = (seq[idx] + 3) % max_jump_page
-                    seq.append(dest_page)
+                    dest_page = min(dest_page, max_jump_page - 1)
+                    if max_jump_page <= 1:
+                        seq = [0] * max(1, args.rapid_jumps)
+                    else:
+                        stride = 7 + d * 2
+                        seq = [((i * stride + 3 + d * 5) % max_jump_page) for i in range(args.rapid_jumps - 1)]
+                        for idx in range(len(seq)):
+                            if seq[idx] == dest_page:
+                                seq[idx] = (dest_page + 1) % max_jump_page
+                        seq.append(dest_page)
+                    command(instance, 'set_state_json', json.dumps({'page_number': 0}))
+                    command(instance, 'wait_for_renders_to_finish')
+                    command(instance, 'reload')
+                    command(instance, 'wait_for_renders_to_finish')
+                    time.sleep(0.5)
                     rapid_res = measure_rapid_jumps(instance, process.pid, seq)
-                    time.sleep(1)
+                    time.sleep(0.5)
                     isolated_wait = measure_isolated_jump(instance, process.pid, 0, dest_page)
                     rapid_res['isolated_render_wait_ms'] = isolated_wait
                     rapid_res['queue_delay_ms'] = rapid_res['final_render_wait_ms'] - isolated_wait
@@ -324,32 +408,38 @@ def trial(args, backend, binary, trial_index, work):
             for mode, toggle in modes:
                 if toggle:
                     command(instance, toggle)
+                if args.perf and (args.page_turns or args.rapid_jumps):
+                    warm_scroll(instance)
                 command(instance, 'wait_for_renders_to_finish')
                 time.sleep(.25)
-                before = usage(process.pid)
-                times = []
-                view_checks = []
-                begin = time.perf_counter()
-                late = 0
-                for frame in range(args.frames):
-                    scheduled = begin + frame / args.fps
-                    remaining = scheduled - time.perf_counter()
+                recording = home / f'perf.data.scroll-{mode}'
+                with record_perf(args.perf, process.pid, recording):
+                    before = usage(process.pid)
+                    times = []
+                    view_checks = []
+                    begin = time.perf_counter()
+                    late = 0
+                    for frame in range(args.frames):
+                        scheduled = begin + frame / args.fps
+                        remaining = scheduled - time.perf_counter()
+                        if remaining > 0:
+                            time.sleep(remaining)
+                        elif -remaining > 1 / args.fps:
+                            late += 1
+                        offset = 500 + 160 * math.sin(2 * math.pi * frame / args.frames)
+                        request = time.perf_counter()
+                        command(instance, 'set_view_state', f'0 {offset:.4f} 1.5 0')
+                        times.append((time.perf_counter() - request) * 1000)
+                        if frame % args.fps == 0 or frame == args.frames - 1:
+                            view_checks.append({'frame': frame, 'state': checked_view(instance, offset)})
+                    remaining = begin + args.frames / args.fps - time.perf_counter()
                     if remaining > 0:
                         time.sleep(remaining)
-                    elif -remaining > 1 / args.fps:
-                        late += 1
-                    offset = 500 + 160 * math.sin(2 * math.pi * frame / args.frames)
-                    request = time.perf_counter()
-                    command(instance, 'set_view_state', f'0 {offset:.4f} 1.5 0')
-                    times.append((time.perf_counter() - request) * 1000)
-                    if frame % args.fps == 0 or frame == args.frames - 1:
-                        view_checks.append({'frame': frame, 'state': checked_view(instance, offset)})
-                remaining = begin + args.frames / args.fps - time.perf_counter()
-                if remaining > 0:
-                    time.sleep(remaining)
-                elapsed = time.perf_counter() - begin
-                after = usage(process.pid)
-                command(instance, 'wait_for_renders_to_finish')
+                    elapsed = time.perf_counter() - begin
+                    after = usage(process.pid)
+                    command(instance, 'wait_for_renders_to_finish')
+                if args.perf:
+                    recordings[f'scroll_{mode}'] = str(recording.relative_to(work))
                 cpu_seconds = after['cpu_s'] - before['cpu_s']
                 # Readback+PNG is timed separately, with no new PDF rasterization.
                 command(instance, 'set_view_state', '0 500 1.5 0')
@@ -380,6 +470,8 @@ def trial(args, backend, binary, trial_index, work):
                 process.terminate()
                 process.wait(timeout=15)
     check_reader_log(home / 'reader.log', validation=args.validation, allow_known_qt_vuid=args.allow_qt_vuid)
+    if args.perf:
+        result['perf_recordings'] = recordings
     return result
 
 
@@ -405,6 +497,7 @@ def main():
             'rapid_destinations': args.rapid_destinations,
             'vulkan_validation': args.validation, 'trials': []}
     data['normal_only'] = args.normal_only
+    data['perf'] = args.perf
     try:
         for index in range(args.rounds):
             order = tuple(binaries) if index % 2 == 0 else tuple(reversed(binaries))
