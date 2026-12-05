@@ -55,63 +55,6 @@ Rectangle{
         //     }
         // }
 
-        // Item{
-
-        //     // color: "yellow"
-        //     // radius: 10
-        //     // height: parent.height / 6
-        //     Layout.preferredHeight: Math.max(parent.height / 6, 100)
-        //     Layout.preferredWidth: parent.width
-        //     // anchors.left: parent.left
-        //     // anchors.right: parent.right
-        //     Column{
-        //         anchors.fill: parent
-
-
-        //         Text{
-        //             id: label
-        //             text: "Tools"
-        //             color: "white"
-        //             anchors.horizontalCenter: parent.horizontalCenter
-        //             anchors.top: parent.top
-        //             anchors.margins: 10
-        //         }
-
-        //         TouchButtonGroup{
-        //             buttons: ["qrc:/icons/select_text.svg", "qrc:/icons/page.svg", "📗", "🔎", "↕", "📑", "✍", "📏"]
-        //             tips: ["Select Text", "Goto Page", "Table of Contents", "Search", "Fullscreen", "Bookmarks", "Highlights", "Toggle Ruler Mode"]
-
-        //             anchors.bottom: parent.bottom
-        //             anchors.top: label.bottom
-        //             anchors.left: parent.left
-        //             anchors.right: parent.right
-        //             anchors.margins: 10
-        //             onButtonClicked: function (index, name){
-        //                 switch (index){
-        //                     case 0:
-        //                         /* emit */ selectTextClicked(); break;
-        //                     case 1:
-        //                         /* emit */ gotoPageClicked(); break;
-        //                     case 2:
-        //                         /* emit */ tocClicked(); break;
-        //                     case 3:
-        //                         /* emit */ searchClicked(); break;
-        //                     case 4:
-        //                         /* emit */ fullscreenClicked(); break;
-        //                     case 5:
-        //                         /* emit */ bookmarksClicked(); break;
-        //                     case 6:
-        //                         /* emit */ highlightsClicked(); break;
-        //                     case 7:
-        //                         /* emit */ rulerModeClicked(); break;
-        //                     default:
-        //                 }
-        //             }
-
-        //         }
-        //     }
-        // }
-
         Item{
 
             // color: "yellow"

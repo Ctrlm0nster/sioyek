@@ -25,7 +25,6 @@
 extern bool SHOULD_RENDER_PDF_ANNOTATIONS;
 
 const int WINDOW_SIZE = 10;
-const int EMBEDDING_DIM = 10;
 
 extern float SMALL_PIXMAP_SCALE;
 extern float HIGHLIGHT_COLORS[26 * 3];
@@ -44,8 +43,6 @@ extern float EPUB_HEIGHT;
 extern QString EPUB_TEMPLATE;
 extern float EPUB_FONT_SIZE;
 extern std::wstring EPUB_CSS;
-//extern std::vector<float> embedding_weights;
-//extern std::vector<float> linear_weights;
 extern float EPUB_LINE_SPACING;
 extern Path standard_data_path;
 extern bool VERBOSE;
@@ -3302,27 +3299,6 @@ int Document::reflow(int page) {
     int new_page = fz_page_number_from_location(context, doc, loc);
     return new_page;
 }
-
-//void push_embedding(int index, std::vector<float>& target) {
-//    int offset = index * EMBEDDING_DIM;
-//    for (int i = 0; i < EMBEDDING_DIM; i++) {
-//        target.push_back(embedding_weights[offset + i]);
-//    }
-//}
-
-//std::vector<float> apply_linear_weights(std::vector<float> embeddings) {
-//
-//    std::vector<float> outputs;
-//
-//    for (int j = 0; j < 2; j++) {
-//        float res = 0;
-//        for (int i = 0; i < embeddings.size(); i++) {
-//            res += embeddings[i] * linear_weights[i + j * embeddings.size()];
-//        }
-//        outputs.push_back(res);
-//    }
-//    return outputs;
-//}
 
 std::vector<std::wstring> Document::get_page_bib_candidates(int page_number, std::vector<PagelessDocumentRect>* out_rects) {
     fz_stext_page* stext_page = get_stext_with_page_number(page_number);

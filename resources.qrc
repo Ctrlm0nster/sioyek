@@ -25,12 +25,8 @@
         <file>pdf_viewer/touchui/TouchMacroEditor.qml</file>
         <file>pdf_viewer/touchui/TouchGenericButtons.qml</file>
         <file>pdf_viewer/touchui/TouchSymbolColorSelector.qml</file>
-        <file>icons/page.svg</file>
-        <file>icons/select_text.svg</file>
         <file>icons/bookmark.svg</file>
         <file>icons/bookmark-g.svg</file>
-        <file>icons/portal.svg</file>
-        <file>icons/portal-enabled.svg</file>
         <file>icons/fit-horizontal.svg</file>
         <file>icons/fit-horizontal-enabled.svg</file>
         <file>icons/link.svg</file>
@@ -73,8 +69,6 @@
         <file>icons/B.svg</file>
         <file>icons/P_white.svg</file>
         <file>icons/B_white.svg</file>
-        <file>icons/arrow-begin.svg</file>
-        <file>icons/arrow-end.svg</file>
         <file>icons/hourglass.svg</file>
         <file>icons/adjust.svg</file>
         <file>icons/close.svg</file>
@@ -86,8 +80,6 @@
         <file>icons/save.svg</file>
         <file>icons/load.svg</file>
         <file>icons/move.svg</file>
-        <file>data/embedding.npy</file>
-        <file>data/linear.npy</file>
         <file>data/command_docs.json</file>
         <file>data/config_docs.json</file>
         <file>resources/fonts/JetBrainsMono.ttf</file>

@@ -503,11 +503,6 @@ int main(int argc, char* args[]) {
         NO_AUTO_CONFIG = true;
     }
 
-    int nrows, ncols;
-
-    //load_npy(":/data/embedding.npy", embedding_weights, &nrows, &ncols);
-    //load_npy(":/data/linear.npy", linear_weights, &nrows, &ncols);
-
     QQuickWindow::setGraphicsApi(QSGRendererInterface::Vulkan);
     OpenWithApplication app(argc, args);
 

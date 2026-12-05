@@ -401,8 +401,6 @@ public:
     SelectionIndicator(QWidget* parent, bool begin, MainWidget* w, AbsoluteDocumentPos pos) : QWidget(parent), is_begin(begin), main_widget(w) {
         docpos = pos.to_document(w->doc());
 
-        //begin_icon = QIcon(":/icons/arrow-begin.svg");
-        //end_icon = QIcon(":/icons/arrow-end.svg");
         begin_icon = QIcon(":/icons/selection-begin.svg");
         end_icon = QIcon(":/icons/selection-end.svg");
     }
