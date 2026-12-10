@@ -871,6 +871,7 @@ bool PdfViewWidget::get_page_render_params(int page_number, bool in_overview, Pa
         page_height *= factor;
         zoom_level *= factor;
     }
+    if (!std::isfinite(zoom_level) || zoom_level <= 0) return false;
 
     int nh = 1, nv = 1;
     bool is_sliced = num_slices_for_page_rect(page_rect, &nh, &nv);

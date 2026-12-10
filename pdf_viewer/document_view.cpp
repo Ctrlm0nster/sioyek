@@ -602,6 +602,7 @@ void DocumentView::goto_right() {
 
 float DocumentView::set_zoom_level(float zl, bool should_exit_auto_resize_mode, bool readjust) {
     const float max_zoom_level = 10.0f;
+    if (!std::isfinite(zl) || zl <= 0) return zoom_level;
 
     if (TOUCH_MODE){
         int page_number = get_center_page_number();
@@ -793,39 +794,33 @@ void DocumentView::open_document(const std::wstring& doc_path,
 
     reset_doc_state();
 
-    if (prev_state) {
-        zoom_level = prev_state.value().zoom_level;
-        AbsoluteDocumentPos prev_offset;
-        prev_offset.x = prev_state.value().offset_x;
-        prev_offset.y = prev_state.value().offset_y;
-        set_offsets(prev_offset.x, prev_offset.y);
-        is_auto_resize_mode = false;
-    }
-    else if (load_prev_state) {
-
+    if (!prev_state && load_prev_state) {
         std::optional<std::string> checksum = checksummer->get_checksum_fast(canonical_path);
-        std::vector<OpenedBookState> prev_state;
-        if (checksum && db_manager->select_opened_book(checksum.value(), prev_state)) {
-            if (prev_state.size() > 1) {
+        std::vector<OpenedBookState> saved_states;
+        if (checksum && db_manager->select_opened_book(checksum.value(), saved_states)) {
+            if (saved_states.size() > 1) {
                 LOG(std::cerr << "more than one file with one path, this should not happen!" << std::endl);
             }
-        }
-        if (prev_state.size() > 0) {
-            OpenedBookState previous_state = prev_state[0];
-            zoom_level = previous_state.zoom_level;
-            //offset_x = previous_state.offset_x;
-            //offset_y = previous_state.offset_y;
-            set_offsets(previous_state.offset_x, previous_state.offset_y);
-            is_auto_resize_mode = false;
-        }
-        else {
-            if (current_document) {
-                // automatically adjust width
-                fit_to_page_width();
-                is_auto_resize_mode = true;
-                set_offset_y(view_height / 2 / zoom_level);
+            if (!saved_states.empty()) {
+                prev_state = saved_states.front();
             }
         }
+    }
+
+    if (prev_state) {
+        const float saved_zoom = prev_state->zoom_level;
+        // Keep the default zoom if the saved value is unusable. A new
+        // window may still have its temporary size at this point.
+        if (std::isfinite(saved_zoom) && saved_zoom > 0) {
+            zoom_level = saved_zoom;
+        }
+        set_offsets(prev_state->offset_x, prev_state->offset_y);
+        is_auto_resize_mode = false;
+    }
+    else if (load_prev_state && current_document) {
+        fit_to_page_width();
+        is_auto_resize_mode = true;
+        set_offset_y(view_height / 2 / zoom_level);
     }
 }
 

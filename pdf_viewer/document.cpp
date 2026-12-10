@@ -8,6 +8,7 @@
 #include <qdatetime.h>
 #include <map>
 #include <memory>
+#include <pthread.h>
 #include <regex>
 #include <qcryptographichash.h>
 #include <qjsondocument.h>
@@ -1173,7 +1174,10 @@ void Document::load_page_dimensions(bool force_load_now) {
         load_page_dimensions_function();
     }
     else {
-        page_dimensions_loading_thread = std::thread(load_page_dimensions_function);
+        page_dimensions_loading_thread = std::thread([load_page_dimensions_function]() {
+            pthread_setname_np(pthread_self(), "sioyek-layout");
+            load_page_dimensions_function();
+        });
     }
     load_drawings_async();
 }
@@ -1391,6 +1395,7 @@ void Document::index_document() {
     is_indexing = true;
 
     this->document_indexing_thread = std::thread([this, n]() {
+        pthread_setname_np(pthread_self(), "sioyek-index");
         std::vector<IndexedData> local_generic_data;
         std::map<std::wstring, IndexedData> local_reference_data;
         std::map<std::wstring, std::vector<IndexedData>> local_equation_data;
@@ -3609,6 +3614,7 @@ void Document::load_drawings_async() {
         drawing_load_thread->join();
     }
     drawing_load_thread = std::thread([this]() {
+        pthread_setname_np(pthread_self(), "sioyek-drawing");
         load_drawings();
     });
 }

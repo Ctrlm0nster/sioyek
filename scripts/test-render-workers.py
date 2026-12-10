@@ -10,6 +10,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import sqlite3
 import subprocess
 import tempfile
 import time
@@ -36,7 +37,8 @@ def main():
         previous = json.loads(bench.hypr('-j', 'activewindow')).get('address')
     try:
         for case in ('idle', 'replace-requests', 'busy-quit', 'busy-close',
-                     'cancel-search', 'invalidate-cache', 'zero-cache', 'rename-copy'):
+                     'cancel-search', 'invalidate-cache', 'zero-cache', 'rename-copy',
+                     'new-window-zero-zoom'):
             home = work / case
             config = home / '.config/sioyek'
             config.mkdir(parents=True)
@@ -113,6 +115,23 @@ def main():
                         bench.command(instance, 'search', 'sioyek')
                         bench.command(instance, 'wait_for_search_to_finish')
                         assert bench.command(instance, 'get_state_json')[0]['num_search_results'] > 0
+                    elif case == 'new-window-zero-zoom':
+                        bench.command(instance, 'set_view_state', '0 500 1.25 0')
+                        original = bench.command(instance, 'get_state_json')[0]
+                        # Simulate an invalid zoom saved by an older build.
+                        with sqlite3.connect(home / '.local/share/sioyek/shared.db') as db:
+                            db.execute(
+                                'INSERT INTO opened_books(path, zoom_level, offset_x, offset_y) '
+                                'VALUES (?, 0, 0, ?) ON CONFLICT(path) DO UPDATE SET '
+                                'zoom_level = 0, offset_x = 0, offset_y = excluded.offset_y',
+                                (original['document_checksum'], original['y_offset']))
+                        bench.command(instance, 'new_window')
+                        windows = bench.command(instance, 'get_state_json')
+                        assert len(windows) == 2, 'The new_window command did not open a second window'
+                        new_window = windows[1]
+                        assert new_window['document_path'] == original['document_path']
+                        assert new_window['zoom_level'] == 1.0, 'The new window did not use the default zoom'
+                        assert abs(new_window['y_offset'] - original['y_offset']) < 1, 'Reading position changed'
                     else:
                         for request in range(48):
                             zoom = 1.0 + (request % 16) * .07

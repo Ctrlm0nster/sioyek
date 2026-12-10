@@ -3,6 +3,7 @@
 #include "utils.h"
 #include <qdatetime.h>
 #include <algorithm>
+#include <pthread.h>
 
 extern bool LINEAR_TEXTURE_FILTERING;
 extern int NUM_V_SLICES;
@@ -47,10 +48,12 @@ void PdfRenderer::start_threads() {
 
     for (int i = 0; i < num_threads; i++) {
         worker_threads.push_back(std::thread([&, i]() {
+            pthread_setname_np(pthread_self(), "sioyek-raster");
             run(i);
             }));
     }
     search_thread = std::thread([&]() {
+        pthread_setname_np(pthread_self(), "sioyek-search");
         run_search(num_threads);
         });
 }
@@ -248,44 +251,38 @@ RenderHandle PdfRenderer::find_rendered_page(std::wstring path, int page, bool s
         req.display_scale = display_scale;
         req.should_render_annotations = should_render_annotations;
         RenderHandle result = 0;
+        bool has_cached_raster = false;
         {
             std::lock_guard lock(cached_response_mutex);
             for (auto& cached_resp : cached_responses) {
                 if (cached_resp.pending) continue;
 
                 if ((cached_resp.request == req) && (cached_resp.invalid == false)) {
+                    has_cached_raster = true;
                     cached_resp.last_access_time = QDateTime::currentMSecsSinceEpoch();
 
-                    if (page_width) *page_width = cached_resp.width;
-                    if (page_height) *page_height = cached_resp.height;
-
-                    if (cached_resp.texture != 0) {
-                        result = cached_resp.texture;
-                    }
-                    else {
+                    if (cached_resp.texture == 0) {
                         // Own the pixels before returning them to the MuPDF worker.
                         // Vulkan uploads happen in the receiving widget's render pass.
                         const auto* pixmap = cached_resp.pixmap;
-                        QImage image(pixmap->samples, pixmap->w, pixmap->h,
-                                     pixmap->stride, QImage::Format_RGB888);
-                        result = RenderImages::insert(image.copy());
+                        const QImage image = QImage(pixmap->samples, pixmap->w, pixmap->h,
+                                                   pixmap->stride, QImage::Format_RGB888).copy();
+                        // Keep the raster for the next paint if the copy fails.
+                        if (image.isNull()) break;
 
-                        // don't need the pixmap anymore
+                        cached_resp.texture = RenderImages::insert(image);
                         queue_pixmap_drop(cached_resp.thread, cached_resp.pixmap);
-                        cached_resp.texture = result;
-
+                        cached_resp.pixmap = nullptr;
                     }
+                    result = cached_resp.texture;
+                    if (page_width) *page_width = cached_resp.width;
+                    if (page_height) *page_height = cached_resp.height;
                     break;
                 }
             }
         }
         if (result == 0) {
-            if (TOUCH_MODE) {
-                if (!no_rerender) {
-                    add_request(path, page, should_render_annotations, zoom_level, display_scale, index, num_h_slices, num_v_slices);
-                }
-            }
-            else {
+            if (!has_cached_raster && (!TOUCH_MODE || !no_rerender)) {
                 add_request(path, page, should_render_annotations, zoom_level, display_scale, index, num_h_slices, num_v_slices);
             }
             return try_closest_rendered_page(req, page_width, page_height);
@@ -700,7 +697,11 @@ void PdfRenderer::run(int thread_index) {
             fz_var(page);
             fz_var(draw_device);
             fz_try(mupdf_context) {
-                fz_matrix transform_matrix = fz_pre_scale(fz_identity, req.zoom_level * req.display_scale, req.zoom_level * req.display_scale);
+                const float scale = req.zoom_level * req.display_scale;
+                if (!std::isfinite(scale) || scale <= 0) {
+                    fz_throw(mupdf_context, FZ_ERROR_GENERIC, "invalid page render scale");
+                }
+                fz_matrix transform_matrix = fz_pre_scale(fz_identity, scale, scale);
                 doc = get_document_with_path(thread_index, mupdf_context, req.path);
                 if (!doc) fz_throw(mupdf_context, FZ_ERROR_GENERIC, "render document could not be opened");
 
@@ -741,6 +742,9 @@ void PdfRenderer::run(int thread_index) {
 
                 }
 
+                if (!rendered_pixmap || !rendered_pixmap->samples || rendered_pixmap->w <= 0 || rendered_pixmap->h <= 0) {
+                    fz_throw(mupdf_context, FZ_ERROR_GENERIC, "empty page raster");
+                }
                 if (req.gamma != 1.0f) {
                     fz_gamma_pixmap(mupdf_context, rendered_pixmap, req.gamma);
                 }

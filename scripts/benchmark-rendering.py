@@ -45,6 +45,10 @@ def arguments():
                         help='Measure normal mode only for profiling/workload sweeps')
     parser.add_argument('--perf', action='store_true',
                         help='Record separate user-space CPU profiles for page turns and paced scrolling')
+    parser.add_argument('--perfetto', action='store_true',
+                        help='Export symbolized perf call stacks as text for Perfetto')
+    parser.add_argument('--max-regression-percent', type=float,
+                        help='Fail if candidate scroll CPU or page-turn p95 exceeds baseline by this percentage')
     parser.add_argument('--page-turns', type=int, default=0,
                         help='Visit pages 2 through N+1, then revisit up to five early pages')
     parser.add_argument('--rapid-jumps', type=int, default=0,
@@ -65,7 +69,26 @@ def arguments():
         parser.error('Rapid destinations count must be positive')
     if args.perf and shutil.which('perf') is None:
         parser.error('--perf requires the Linux perf executable')
+    if args.perfetto and not args.perf:
+        parser.error('--perfetto requires --perf')
+    limit = args.max_regression_percent
+    if limit is not None:
+        if not args.candidate:
+            parser.error('--max-regression-percent requires --baseline and --candidate')
+        if not math.isfinite(limit) or limit < 0:
+            parser.error('--max-regression-percent must be finite and nonnegative')
     return args
+
+
+def export_perfetto(recording):
+    destination = recording.with_name(recording.name + '.perfetto.txt')
+    temporary = destination.with_suffix('.tmp')
+    with temporary.open('w') as stream:
+        subprocess.run(['perf', 'script', '-i', str(recording)], stdout=stream, check=True)
+    if temporary.stat().st_size == 0:
+        raise RuntimeError(f'No perf samples in {recording}')
+    temporary.replace(destination)
+    return destination
 
 
 @contextmanager
@@ -475,6 +498,40 @@ def trial(args, backend, binary, trial_index, work):
     return result
 
 
+def summarize_trials(trials, backends, normal_only, page_turns):
+    summary = {}
+    for mode in (('normal',) if normal_only else ('normal', 'dark', 'custom')):
+        summary[mode] = {}
+        for backend in backends:
+            samples = [t['samples'][mode] for t in trials if t['backend'] == backend]
+            summary[mode][backend] = {
+                'capture_median_ms': statistics.median(v for sample in samples for v in sample['capture_ms']),
+                'scroll_cpu_median_s': statistics.median(s['scroll_cpu_s'] for s in samples),
+                'scroll_cpu_median_percent_one_core': statistics.median(s['scroll_cpu_percent_one_core'] for s in samples),
+                'scroll_request_p95_ms': statistics.median(percentile_95(s['scroll_request_ms']) for s in samples),
+                'rss_median_mib': statistics.median(s['rss_mib'] for s in samples)}
+    if page_turns:
+        summary['page_turns'] = {
+            backend: {'render_wait_p95_ms': statistics.median(
+                percentile_95([turn['render_wait_ms'] for turn in t['page_traversal']['turns']])
+                for t in trials if t['backend'] == backend)}
+            for backend in backends
+        }
+    return summary
+
+
+def check_regressions(summary, limit):
+    regressions = []
+    for workload, measurements in summary.items():
+        metric = 'render_wait_p95_ms' if workload == 'page_turns' else 'scroll_cpu_median_s'
+        baseline = measurements['baseline'][metric]
+        candidate = measurements['candidate'][metric]
+        if candidate > baseline * (1 + limit / 100):
+            regressions.append({'workload': workload, 'metric': metric, 'baseline': baseline,
+                                'candidate': candidate, 'limit_percent': limit})
+    return regressions
+
+
 def main():
     args = arguments()
     args.output.mkdir(parents=True, exist_ok=True)
@@ -498,6 +555,7 @@ def main():
             'vulkan_validation': args.validation, 'trials': []}
     data['normal_only'] = args.normal_only
     data['perf'] = args.perf
+    data['max_regression_percent'] = args.max_regression_percent
     try:
         for index in range(args.rounds):
             order = tuple(binaries) if index % 2 == 0 else tuple(reversed(binaries))
@@ -519,15 +577,19 @@ def main():
             except subprocess.SubprocessError as error:
                 print(f'Could not restore prior focus: {error}')
         print(f'Benchmark evidence: {work}', flush=True)
-    for mode in (('normal',) if args.normal_only else ('normal', 'dark', 'custom')):
-        summary = {}
-        for backend in binaries:
-            samples = [t['samples'][mode] for t in data['trials'] if t['backend'] == backend]
-            summary[backend] = {
-                'capture_median_ms': statistics.median(v for sample in samples for v in sample['capture_ms']),
-                'scroll_cpu_median_percent_one_core': statistics.median(s['scroll_cpu_percent_one_core'] for s in samples),
-                'rss_median_mib': statistics.median(s['rss_mib'] for s in samples)}
-        print(mode, json.dumps(summary), flush=True)
+    data['summary'] = summarize_trials(data['trials'], binaries, args.normal_only, args.page_turns)
+    limit = args.max_regression_percent
+    if limit is not None:
+        data['regressions'] = check_regressions(data['summary'], limit)
+    if args.perfetto:
+        for result in data['trials']:
+            result['perfetto_exports'] = {
+                phase: str(export_perfetto(work / recording).relative_to(work))
+                for phase, recording in result['perf_recordings'].items()
+            }
+    (work / 'results.json').write_text(json.dumps(data, indent=2) + '\n')
+    for workload, summary in data['summary'].items():
+        print(workload, json.dumps(summary), flush=True)
 
     if args.rapid_jumps:
         for backend in binaries:
@@ -548,6 +610,10 @@ def main():
                     'queue_delay_median_ms': statistics.median(queue_delays),
                     'queue_delay_p95_ms': percentile_95(queue_delays),
                 }), flush=True)
+    if data.get('regressions'):
+        for regression in data['regressions']:
+            print('Performance regression:', json.dumps(regression), flush=True)
+        raise SystemExit(1)
 
 
 if __name__ == '__main__':

@@ -293,7 +293,17 @@ root. Close the reader to finish recording.
 ```sh
 mise run build
 mise run perf
-perf report -i build/perf/sioyek.data
+perf report -i build/perf/sioyek.data --sort comm,dso,symbol
+```
+
+The Command column groups Sioyek's worker samples by role, including raster,
+search, document layout, indexing, and drawing loading.
+
+For a Perfetto flamegraph with function names, export the recording while the
+matching build is still available, then open the text file in Perfetto.
+
+```sh
+perf script -i build/perf/sioyek.data > build/perf/sioyek.perfetto.txt
 ```
 
 The launcher opens `tutorial.pdf` by default. To test another document, use
@@ -321,6 +331,32 @@ matching `resources/` directory.
 ```sh
 mise run perf-render -- --baseline /path/to/before/sioyek --candidate "$PWD/build/dev/sioyek"
 ```
+
+For an unattended test in a Linux desktop session with working Vulkan and
+`perf` access, run:
+
+```sh
+mise run test-perf
+```
+
+The task builds the development reader and runs three rounds of scripted page
+turns and cached scrolling without keyboard or mouse input. Each run writes
+`results.json`, raw recordings, and symbolized `*.perfetto.txt` call stacks
+under `build/perf/test/`. Open the text files in Perfetto. Results report scroll
+CPU seconds, scroll command latency, and page-turn render wait.
+
+To flag regressions, keep a reference binary with its matching resources and
+compare both builds on the same machine:
+
+```sh
+mise run test-perf -- --baseline /path/to/reference/sioyek \
+  --candidate "$PWD/build/dev/sioyek" --max-regression-percent 15
+```
+
+The test exits with status 1 if median scroll CPU seconds or the median
+per-round 95th-percentile page-turn wait exceeds the reference by the chosen
+percentage. With a single binary it records measurements without a speed
+threshold.
 
 ### Worker scheduling and performance checks
 

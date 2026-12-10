@@ -234,6 +234,17 @@ python3 scripts/benchmark-rendering.py \
   --perf --normal-only --rounds 1 --page-turns 24 --frames 300 --captures 1 "$@"
 '''
 
+[tasks.test-perf]
+description = "Build and run the automated page-turn and scrolling performance test"
+depends = ["build", "fixtures"]
+run = '''
+exec python3 scripts/benchmark-rendering.py \
+  --baseline "${SIOYEK_BUILD_DIR:-build/dev}/sioyek" \
+  --pdf build/benchmark-fixtures/image-only.pdf --output build/perf/test \
+  --perf --perfetto --normal-only --no-validation --rounds 3 \
+  --page-turns 12 --frames 180 --captures 1 "$@"
+'''
+
 [tasks.fixtures]
 description = "Generate synthetic PDF benchmark fixtures"
 run = "python3 scripts/create-benchmark-fixtures.py build/benchmark-fixtures"

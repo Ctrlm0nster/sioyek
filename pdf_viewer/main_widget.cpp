@@ -3709,20 +3709,13 @@ void MainWidget::smart_jump_under_pos(WindowPos pos) {
 }
 
 void MainWidget::visual_mark_under_pos(WindowPos pos) {
-    //float doc_x, doc_y;
-    //int page;
     DocumentPos document_pos = main_document_view->window_to_document_pos(pos);
     if (document_pos.page != -1) {
-        //render_widget->set_should_draw_vertical_line(true);
         fz_pixmap* pixmap = main_document_view->get_document()->get_small_pixmap(document_pos.page);
-        std::vector<unsigned int> hist = get_max_width_histogram_from_pixmap(pixmap);
-        std::vector<unsigned int> line_locations;
-        std::vector<unsigned int> _;
-        get_line_begins_and_ends_from_histogram(hist, _, line_locations);
+        if (!pixmap) return;
         int small_doc_x = static_cast<int>(document_pos.x * SMALL_PIXMAP_SCALE);
         int small_doc_y = static_cast<int>(document_pos.y * SMALL_PIXMAP_SCALE);
         int best_vertical_loc = find_best_vertical_line_location(pixmap, small_doc_x, small_doc_y);
-        //int best_vertical_loc = line_locations[find_nth_larger_element_in_sorted_list(line_locations, static_cast<unsigned int>(small_doc_y), 2)];
         float best_vertical_loc_doc_pos = best_vertical_loc / SMALL_PIXMAP_SCALE;
         WindowPos window_pos = main_document_view->document_to_window_pos_in_pixels_uncentered(DocumentPos{ document_pos.page, 0, best_vertical_loc_doc_pos });
         auto [abs_doc_x, abs_doc_y] = main_document_view->window_to_absolute_document_pos(window_pos);
