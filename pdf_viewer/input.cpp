@@ -119,6 +119,9 @@ struct ParseState {
 
     std::optional<QString> next_arg() {
         skip_whitespace();
+        if (index >= str.size()) {
+            return {};
+        }
         QString arg;
 
         if (str[index] == '\'') {
@@ -157,7 +160,7 @@ struct ParseState {
             }
         }
         else {
-            while ((str[index] != ')') && (str[index] != ',')) {
+            while (index < str.size() && (str[index] != ')') && (str[index] != ',')) {
                 arg.push_back(str[index]);
                 index++;
             }
@@ -384,7 +387,11 @@ public:
 
     std::unique_ptr<Command> get_subcommand(CommandInvocation invocation) {
         std::string subcommand_name = invocation.command_string().toStdString();
-        auto subcommand = widget->command_manager->get_command_with_name(widget, subcommand_name);
+        CommandManager* mgr = command_manager ? command_manager : (widget ? widget->command_manager : nullptr);
+        if (!mgr) {
+            return nullptr;
+        }
+        auto subcommand = mgr->get_command_with_name(widget, subcommand_name);
         if (subcommand) {
             for (auto arg : invocation.command_args) {
                 subcommand->set_next_requirement_with_string(arg.toStdWString());
@@ -392,7 +399,7 @@ public:
             return std::move(subcommand);
         }
         else {
-            return std::move(std::make_unique<LazyCommand>(subcommand_name, widget, widget->command_manager, invocation));
+            return std::move(std::make_unique<LazyCommand>(subcommand_name, widget, mgr, invocation));
         }
     }
 
@@ -1010,10 +1017,13 @@ AbsoluteRect get_rect_from_string(std::wstring str, DocumentView* dv) {
     bool is_window = false;
     if (str.size() > 0 && str[0] == 'W') {
         is_window = true;
-        str = str.substr(2);
+        str = str.size() >= 2 ? str.substr(2) : L"";
     }
 
-    QStringList parts = QString::fromStdWString(str).split(' ');
+    QStringList parts = QString::fromStdWString(str).split(' ', Qt::SkipEmptyParts);
+    if (parts.size() < 4) {
+        return AbsoluteRect{};
+    }
 
     if (!is_window) {
         AbsoluteRect result;
@@ -1024,6 +1034,9 @@ AbsoluteRect get_rect_from_string(std::wstring str, DocumentView* dv) {
         return result;
     }
     else {
+        if (!dv) {
+            return AbsoluteRect{};
+        }
         NormalizedWindowRect nwr;
         nwr.x0 = parts[0].toFloat();
         nwr.y1 = parts[1].toFloat();
@@ -1038,7 +1051,10 @@ AbsoluteRect get_rect_from_string(std::wstring str, DocumentView* dv) {
 }
 
 AbsoluteDocumentPos get_point_from_string(std::wstring str) {
-    QStringList parts = QString::fromStdWString(str).split(' ');
+    QStringList parts = QString::fromStdWString(str).split(' ', Qt::SkipEmptyParts);
+    if (parts.size() < 2) {
+        return AbsoluteDocumentPos{};
+    }
 
     AbsoluteDocumentPos result;
     result.x = parts[0].toFloat();
@@ -4684,11 +4700,14 @@ std::unique_ptr<MenuItems> parse_menu_string(MainWidget* widget, QString name, Q
             }
         }
         else {
-            res->items.push_back(std::make_unique<MacroCommand>(widget, widget->command_manager, "", invocations));
+            res->items.push_back(std::make_unique<MacroCommand>(widget, widget ? widget->command_manager : nullptr, "", invocations));
         }
         if (parser.eof()) break;
 
         if (parser.cc() == '|') {
+            parser.index++;
+        }
+        else if (invocations.empty()) {
             parser.index++;
         }
     }
@@ -7212,7 +7231,7 @@ public:
             down_command = std::make_unique<MacroCommand>(widget, manager, name_ + "{down}", parts[0].toStdWString());
             up_command = std::make_unique<MacroCommand>(widget, manager, name_ + "{up}", parts[1].toStdWString());
         }
-        else {
+        else if (parts.size() >= 3) {
             down_command = std::make_unique<MacroCommand>(widget, manager, name_ + "{down}", parts[0].toStdWString());
             hold_command = std::make_unique<MacroCommand>(widget, manager, name_ + "{hold}", parts[1].toStdWString());
             up_command = std::make_unique<MacroCommand>(widget, manager, name_ + "{up}", parts[2].toStdWString());
@@ -7723,6 +7742,10 @@ InputParseTreeNode parse_token(std::wstring token) {
 
     std::vector<std::wstring> subcommands;
     split_key_string(token, L"-", subcommands);
+
+    if (subcommands.empty()) {
+        return res;
+    }
 
     for (size_t i = 0; i < subcommands.size() - 1; i++) {
         if (subcommands[i] == L"C") {

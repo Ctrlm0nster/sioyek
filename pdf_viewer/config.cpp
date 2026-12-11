@@ -549,7 +549,7 @@ Config* ConfigManager::get_mut_config_with_name(std::wstring config_name) {
 bool ensure_between_0_and_1(const QStringList& parts) {
     bool ok = false;
     for (int i = 0; i < parts.size(); i++) {
-        int val = parts.at(i).toFloat(&ok);
+        float val = parts.at(i).toFloat(&ok);
         if (!ok) {
             std::wcout << L"Error: invalid value for color component: " << parts.at(i).toStdWString() << "\n";
             return false;
@@ -1071,7 +1071,7 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
     add_macro(L"left_click_scroll_down_command", &LEFT_CLICK_SCROLL_DOWN_COMMAND);
     add_macro(L"tablet_pen_double_click_command", &TABLET_PEN_DOUBLE_CLICK_COMMAND);
     add_macro(L"volume_down_command", &VOLUME_DOWN_COMMAND);
-    add_macro(L"volume_down_command", &VOLUME_UP_COMMAND);
+    add_macro(L"volume_up_command", &VOLUME_UP_COMMAND);
     add_macro(L"back_rect_hold_command", &BACK_RECT_HOLD_COMMAND);
     add_macro(L"forward_rect_tap_command", &FORWARD_RECT_TAP_COMMAND);
     add_macro(L"forward_rect_hold_command", &FORWARD_RECT_HOLD_COMMAND);
@@ -1219,6 +1219,19 @@ void ConfigManager::serialize(const Path& path) {
 }
 
 void ConfigManager::deserialize_file(std::vector<std::string>* changed_config_names, const Path& file_path, bool warn_if_not_exists, bool is_auto) {
+    static thread_local std::vector<std::wstring> active_source_stack;
+    QString canonical = QFileInfo(QString::fromStdWString(file_path.get_path())).canonicalFilePath();
+    std::wstring stack_key = canonical.isEmpty() ? file_path.get_path() : canonical.toStdWString();
+    if (active_source_stack.size() >= 16 ||
+        std::find(active_source_stack.begin(), active_source_stack.end(), stack_key) != active_source_stack.end()) {
+        std::wcout << L"Error: cyclic or too deeply nested config source: " << file_path.get_path() << std::endl;
+        return;
+    }
+    active_source_stack.push_back(stack_key);
+    struct StackGuard {
+        std::vector<std::wstring>& stack;
+        ~StackGuard() { stack.pop_back(); }
+    } guard{active_source_stack};
 
     std::wstring line;
     std::wifstream default_file = open_wifstream(file_path.get_path());
@@ -1268,7 +1281,7 @@ void ConfigManager::deserialize_file(std::vector<std::string>* changed_config_na
                 keymap_data.keymap_string = QString::fromStdWString(config_value).trimmed().toStdWString();
                 ADDITIONAL_KEYMAPS.push_back(keymap_data);
             }
-            else {
+            else if (space_index > 0) {
                 std::wstring new_command_name = config_value.substr(0, space_index);
                 if (new_command_name[0] == '_') {
                     std::wstring command_value = config_value.substr(space_index + 1, config_value.size() - space_index - 1);
@@ -1408,6 +1421,9 @@ bool ConfigManager::deserialize_config(std::string config_name, std::wstring con
 
     std::wstringstream config_value_stream(config_value);
     Config* conf = get_mut_config_with_name(utf8_decode(config_name));
+    if (conf == nullptr) {
+        return false;
+    }
     bool changed = false;
     auto deserialization_result = conf->deserialize(config_value_stream, conf->value, &changed);
     if (deserialization_result != nullptr) {

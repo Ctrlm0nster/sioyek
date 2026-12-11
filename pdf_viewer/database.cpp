@@ -35,6 +35,14 @@ std::wstring esc(const std::string& inp) {
     return esc(utf8_decode(inp));
 }
 
+std::wstring esc(char c) {
+    return esc(std::string(1, c));
+}
+
+static inline const char* safe_cstr(const char* s) {
+    return s ? s : "";
+}
+
 static int null_callback(void* notused, int argc, char** argv, char** col_name) {
     return 0;
 }
@@ -46,7 +54,7 @@ static int id_callback(void* res_vector, int argc, char** argv, char** col_name)
         std::cerr << "Error in file " << __FILE__ << " " << "Line: " << __LINE__ << std::endl;
     }
 
-    res->push_back(atoi(argv[0]));
+    res->push_back(atoi(safe_cstr(argv[0])));
 
     return 0;
 }
@@ -58,9 +66,9 @@ static int opened_book_callback(void* res_vector, int argc, char** argv, char** 
         std::cerr << "Error in file " << __FILE__ << " " << "Line: " << __LINE__ << std::endl;
     }
 
-    float zoom_level = atof(argv[0]);
-    float offset_x = atof(argv[1]);
-    float offset_y = atof(argv[2]);
+    float zoom_level = atof(safe_cstr(argv[0]));
+    float offset_x = atof(safe_cstr(argv[1]));
+    float offset_y = atof(safe_cstr(argv[2]));
 
     res->push_back(OpenedBookState{ zoom_level, offset_x, offset_y });
     return 0;
@@ -74,7 +82,7 @@ static int prev_doc_callback(void* res_vector, int argc, char** argv, char** col
         std::cerr << "Error in file " << __FILE__ << " " << "Line: " << __LINE__ << std::endl;
     }
 
-    res->push_back(utf8_decode(argv[0]));
+    res->push_back(utf8_decode(safe_cstr(argv[0])));
     return 0;
 }
 
@@ -83,7 +91,7 @@ static int prev_doc_with_name_callback(void* res_vector, int argc, char** argv, 
 
     assert(argc == 2);
 
-    std::wstring path = utf8_decode(argv[0]);
+    std::wstring path = utf8_decode(safe_cstr(argv[0]));
     std::wstring doc_name = L"";
     if (argv[1]) {
         doc_name = utf8_decode(argv[1]);
@@ -97,15 +105,15 @@ static int mark_select_callback(void* res_vector, int argc, char** argv, char** 
     std::vector<Mark>* res = (std::vector<Mark>*)res_vector;
     assert(argc == 7);
 
-    char symbol = argv[0][0];
-    float offset_y = atof(argv[1]);
+    char symbol = argv[0] ? argv[0][0] : 0;
+    float offset_y = atof(safe_cstr(argv[1]));
     std::optional<float> offset_x = {};
     std::optional<float> zoom_level = {};
     if (argv[2]) offset_x = atof(argv[2]);
     if (argv[3]) zoom_level = atof(argv[3]);
-    std::string uuid = argv[4];
-    std::string creation_time = argv[5];
-    std::string modification_time = argv[6];
+    std::string uuid = safe_cstr(argv[4]);
+    std::string creation_time = safe_cstr(argv[5]);
+    std::string modification_time = safe_cstr(argv[6]);
 
     Mark m;
     m.y_offset = offset_y;
@@ -142,8 +150,8 @@ static int global_mark_select_callback(void* res_vector, int argc, char** argv, 
     assert(argc == 2);
 
     //char symbol = argv[0][0];
-    std::string path = argv[0];
-    float offset_y = atof(argv[1]);
+    std::string path = safe_cstr(argv[0]);
+    float offset_y = atof(safe_cstr(argv[1]));
 
     res->push_back(std::make_pair(path, offset_y));
     return 0;
@@ -154,8 +162,8 @@ static int global_bookmark_select_callback(void* res_vector, int argc, char** ar
     std::vector<std::pair<std::string, BookMark>>* res = (std::vector<std::pair<std::string, BookMark>>*)res_vector;
     assert(argc == 10);
 
-    std::string path = argv[0];
-    std::wstring desc = utf8_decode(argv[1]);
+    std::string path = safe_cstr(argv[0]);
+    std::wstring desc = utf8_decode(safe_cstr(argv[1]));
     float offset_y = -1;
     float begin_x = -1;
     float begin_y = -1;
@@ -182,9 +190,9 @@ static int global_bookmark_select_callback(void* res_vector, int argc, char** ar
     if (argv[6]) {
         end_y = atof(argv[6]);
     }
-    std::string uuid = argv[7];
-    std::string creation_time = argv[8];
-    std::string modification_time = argv[9];
+    std::string uuid = safe_cstr(argv[7]);
+    std::string creation_time = safe_cstr(argv[8]);
+    std::string modification_time = safe_cstr(argv[9]);
 
     BookMark bm;
     bm.description = desc;
@@ -206,22 +214,22 @@ static int global_highlight_select_callback(void* res_vector, int argc, char** a
     std::vector<std::pair<std::string, Highlight>>* res = (std::vector<std::pair<std::string, Highlight>>*)res_vector;
     assert(argc == 11);
 
-    std::string path = argv[0];
-    std::wstring desc = utf8_decode(argv[1]);
+    std::string path = safe_cstr(argv[0]);
+    std::wstring desc = utf8_decode(safe_cstr(argv[1]));
     std::wstring text_annot;
 
     if (argv[2] != nullptr) {
         text_annot = utf8_decode(argv[2]);
     }
 
-    char type = argv[3][0];
-    float begin_x = atof(argv[4]);
-    float begin_y = atof(argv[5]);
-    float end_x = atof(argv[6]);
-    float end_y = atof(argv[7]);
-    std::string uuid = argv[8];
-    std::string creation_time = argv[9];
-    std::string modification_time = argv[10];
+    char type = argv[3] ? argv[3][0] : 'a';
+    float begin_x = atof(safe_cstr(argv[4]));
+    float begin_y = atof(safe_cstr(argv[5]));
+    float end_x = atof(safe_cstr(argv[6]));
+    float end_y = atof(safe_cstr(argv[7]));
+    std::string uuid = safe_cstr(argv[8]);
+    std::string creation_time = safe_cstr(argv[9]);
+    std::string modification_time = safe_cstr(argv[10]);
 
     Highlight highlight;
     highlight.description = desc;
@@ -244,7 +252,7 @@ static int bookmark_select_callback(void* res_vector, int argc, char** argv, cha
     std::vector<BookMark>* res = (std::vector<BookMark>*)res_vector;
     assert(argc == 14);
 
-    std::wstring desc = utf8_decode(argv[0]);
+    std::wstring desc = utf8_decode(safe_cstr(argv[0]));
     float offset_y = -1;
     float begin_x = -1;
     float begin_y = -1;
@@ -290,9 +298,9 @@ static int bookmark_select_callback(void* res_vector, int argc, char** argv, cha
     if (argv[10]) {
         font_face = utf8_decode(argv[10]);
     }
-    std::string uuid = argv[11];
-    std::string creation_time = argv[12];
-    std::string modification_time = argv[13];
+    std::string uuid = safe_cstr(argv[11]);
+    std::string creation_time = safe_cstr(argv[12]);
+    std::string modification_time = safe_cstr(argv[13]);
 
     BookMark bm;
     bm.y_offset_ = offset_y;
@@ -319,7 +327,7 @@ static int wstring_select_callback(void* res_vector, int argc, char** argv, char
     std::vector<std::wstring>* res = (std::vector<std::wstring>*)res_vector;
     assert(argc == 1);
 
-    std::wstring desc = utf8_decode(argv[0]);
+    std::wstring desc = utf8_decode(safe_cstr(argv[0]));
 
     res->push_back(desc);
     return 0;
@@ -330,7 +338,7 @@ static int string_select_callback(void* res_vector, int argc, char** argv, char*
     std::vector<std::string>* res = (std::vector<std::string>*)res_vector;
     assert(argc == 1);
 
-    std::string desc = argv[0];
+    std::string desc = safe_cstr(argv[0]);
 
     res->push_back(desc);
     return 0;
@@ -341,8 +349,8 @@ static int wstring_pair_select_callback(void* res_vector, int argc, char** argv,
     std::vector<std::pair<std::wstring, std::wstring>>* res = (std::vector<std::pair<std::wstring, std::wstring>>*)res_vector;
     assert(argc == 2);
 
-    std::wstring first = utf8_decode(argv[0]);
-    std::wstring second = utf8_decode(argv[1]);
+    std::wstring first = utf8_decode(safe_cstr(argv[0]));
+    std::wstring second = utf8_decode(safe_cstr(argv[1]));
 
     res->push_back(std::make_pair(first, second));
     return 0;
@@ -352,7 +360,7 @@ static int version_callback(void* res, int argc, char** argv, char** col_name) {
 
     //std::vector<std::pair<std::wstring, std::wstring>>* res = (std::vector<std::pair<std::wstring, std::wstring>>*)res_vector;
     assert(argc == 1);
-    *(int*)res = atoi(argv[0]);
+    *(int*)res = atoi(safe_cstr(argv[0]));
     //std::wstring first = utf8_decode(argv[0]);
     //std::wstring second = utf8_decode(argv[1]); 
     //res->push_back(std::make_pair(first, second));
@@ -365,21 +373,17 @@ static int highlight_select_callback(void* res_vector, int argc, char** argv, ch
     std::vector<Highlight>* res = (std::vector<Highlight>*)res_vector;
     assert(argc == 10);
 
-    std::wstring desc = utf8_decode(argv[0]);
-    std::wstring text_annot = L"";
+    std::wstring desc = utf8_decode(safe_cstr(argv[0]));
+    std::wstring text_annot = utf8_decode(safe_cstr(argv[1]));
 
-    if (argv[1] != nullptr) {
-        text_annot = utf8_decode(argv[1]);
-    }
-
-    float begin_x = atof(argv[2]);
-    float begin_y = atof(argv[3]);
-    float end_x = atof(argv[4]);
-    float end_y = atof(argv[5]);
-    char type = argv[6][0];
-    std::string uuid = argv[7];
-    std::string creation_time = argv[8];
-    std::string modification_time = argv[9];
+    float begin_x = atof(safe_cstr(argv[2]));
+    float begin_y = atof(safe_cstr(argv[3]));
+    float end_x = atof(safe_cstr(argv[4]));
+    float end_y = atof(safe_cstr(argv[5]));
+    char type = argv[6] ? argv[6][0] : 'a';
+    std::string uuid = safe_cstr(argv[7]);
+    std::string creation_time = safe_cstr(argv[8]);
+    std::string modification_time = safe_cstr(argv[9]);
 
     Highlight highlight;
     highlight.description = desc;
@@ -402,20 +406,20 @@ static int link_select_callback(void* res_vector, int argc, char** argv, char** 
 
     bool is_visible = false;
 
-    std::string dst_path = argv[0];
-    float src_offset_y = atof(argv[1]);
+    std::string dst_path = safe_cstr(argv[0]);
+    float src_offset_y = atof(safe_cstr(argv[1]));
     std::optional<float> src_offset_x = {};
 
     if (argv[2]) {
         src_offset_x = atof(argv[2]);
     }
 
-    float dst_offset_x = atof(argv[3]);
-    float dst_offset_y = atof(argv[4]);
-    float dst_zoom_level = atof(argv[5]);
-    std::string uuid = argv[6];
-    std::string creation_time = argv[7];
-    std::string modification_time = argv[8];
+    float dst_offset_x = atof(safe_cstr(argv[3]));
+    float dst_offset_y = atof(safe_cstr(argv[4]));
+    float dst_zoom_level = atof(safe_cstr(argv[5]));
+    std::string uuid = safe_cstr(argv[6]);
+    std::string creation_time = safe_cstr(argv[7]);
+    std::string modification_time = safe_cstr(argv[8]);
 
     Portal link;
     link.dst.document_checksum = dst_path;
@@ -737,15 +741,14 @@ bool DatabaseManager::insert_mark(
     std::optional<float> zoom_level) {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
-    //todo: probably should escape symbol too
     std::wstringstream ss;
     if (!offset_x.has_value()) {
-        ss << "INSERT INTO marks (document_path, symbol, offset_y, uuid, creation_time, modification_time) VALUES ('" << esc(document_path) << "', '" << symbol << "', " << offset_y << ", '" << esc(uuid) << "', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);";
+        ss << "INSERT INTO marks (document_path, symbol, offset_y, uuid, creation_time, modification_time) VALUES ('" << esc(document_path) << "', '" << esc(symbol) << "', " << offset_y << ", '" << esc(uuid) << "', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);";
     }
     else {
         ss << "INSERT INTO marks (document_path, symbol, offset_y, uuid, creation_time, modification_time, offset_x, zoom_level) VALUES ('"
             << esc(document_path) <<
-            "', '" << symbol <<
+            "', '" << esc(symbol) <<
             "', " << offset_y <<
             ", '" << esc(uuid) <<
             "', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP, "
@@ -765,7 +768,7 @@ bool DatabaseManager::delete_mark_with_symbol(char symbol) {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     std::wstringstream ss;
-    ss << "DELETE FROM marks where symbol='" << symbol << "';";
+    ss << "DELETE FROM marks where symbol='" << esc(symbol) << "';";
     char* error_message = nullptr;
 
     int error_code = sqlite3_exec(global_db, utf8_encode(ss.str()).c_str(), null_callback, 0, &error_message);
@@ -832,7 +835,7 @@ bool DatabaseManager::insert_bookmark_freetext(const std::string& document_path,
         << bm.color[1] << ", "
         << bm.color[2] << ", "
         << bm.font_size << ", '"
-        << bm.font_face << "', '"
+        << esc(bm.font_face) << "', '"
         << esc(bm.uuid) << "', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);";
     char* error_message = nullptr;
 
@@ -855,7 +858,7 @@ bool DatabaseManager::insert_highlight(const std::string& document_path,
 
     std::wstringstream ss;
     ss << "INSERT INTO highlights (document_path, desc, type, begin_x, begin_y, end_x, end_y, uuid, creation_time, modification_time) VALUES ('" << esc(document_path) << "', '" << esc(desc) << "', '" <<
-        type << "' , " <<
+        esc(type) << "' , " <<
         begin_x << " , " <<
         begin_y << " , " <<
         end_x << " , " <<
@@ -886,7 +889,7 @@ bool DatabaseManager::insert_highlight_with_annotation(const std::string& docume
         esc(document_path) << "', '" <<
         esc(desc) << "', '" <<
         esc(annot) << "', '" <<
-        type << "' , " <<
+        esc(type) << "' , " <<
         begin_x << " , " <<
         begin_y << " , " <<
         end_x << " , " <<
@@ -1011,10 +1014,10 @@ bool DatabaseManager::update_mark(const std::string& document_path, char symbol,
 
     std::wstringstream ss;
     if (!offset_x.has_value()) {
-        ss << "UPDATE marks set offset_y=" << offset_y << ", modification_time=CURRENT_TIMESTAMP where document_path='" << esc(document_path) << "' AND symbol='" << symbol << "';";
+        ss << "UPDATE marks set offset_y=" << offset_y << ", modification_time=CURRENT_TIMESTAMP where document_path='" << esc(document_path) << "' AND symbol='" << esc(symbol) << "';";
     }
     else {
-        ss << "UPDATE marks set offset_y=" << offset_y << ", offset_x=" << offset_x.value() << ", zoom_level=" << zoom_level.value() << ", modification_time=CURRENT_TIMESTAMP where document_path='" << esc(document_path) << "' AND symbol='" << symbol << "';";
+        ss << "UPDATE marks set offset_y=" << offset_y << ", offset_x=" << offset_x.value() << ", zoom_level=" << zoom_level.value() << ", modification_time=CURRENT_TIMESTAMP where document_path='" << esc(document_path) << "' AND symbol='" << esc(symbol) << "';";
     }
 
     char* error_message = nullptr;
@@ -1137,7 +1140,7 @@ bool DatabaseManager::select_mark(const std::string& book_path, std::vector<Mark
 bool DatabaseManager::select_global_mark(char symbol, std::vector<std::pair<std::string, float>>& out_result) {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
     std::wstringstream ss;
-    ss << "select document_path, offset_y from marks where symbol='" << symbol << "';";
+    ss << "select document_path, offset_y from marks where symbol='" << esc(symbol) << "';";
 
     char* error_message = nullptr;
     int error_code = sqlite3_exec(global_db, utf8_encode(ss.str()).c_str(), global_mark_select_callback, &out_result, &error_message);
@@ -1215,7 +1218,7 @@ bool DatabaseManager::select_highlight(const std::string& book_path, std::vector
 bool DatabaseManager::select_highlight_with_type(const std::string& book_path, char type, std::vector<Highlight>& out_result) {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
     std::wstringstream ss;
-    ss << "select desc, begin_x, begin_y, end_x, end_y, type, uuid, creation_time, modification_time from highlights where document_path='" << esc(book_path) << "' AND type='" << type << "';";
+    ss << "select desc, text_annot, begin_x, begin_y, end_x, end_y, type, uuid, creation_time, modification_time from highlights where document_path='" << esc(book_path) << "' AND type='" << esc(type) << "';";
 
     char* error_message = nullptr;
     int error_code = sqlite3_exec(global_db, utf8_encode(ss.str()).c_str(), highlight_select_callback, &out_result, &error_message);
@@ -1425,7 +1428,17 @@ void DatabaseManager::split_database(const std::wstring& local_database_path, co
         insert_mark(hash, mark.symbol, mark.y_offset, new_uuid());
     }
     for (const auto& [hash, bookmark] : bookmarks) {
-        insert_bookmark(hash, bookmark.description, bookmark.y_offset_, new_uuid());
+        if (bookmark.is_freetext()) {
+            BookMark bm_copy = bookmark;
+            bm_copy.uuid = utf8_encode(new_uuid());
+            insert_bookmark_freetext(hash, bm_copy);
+        }
+        else if (bookmark.begin_x != -1) {
+            insert_bookmark_marked(hash, bookmark.description, bookmark.begin_x, bookmark.y_offset_, new_uuid());
+        }
+        else {
+            insert_bookmark(hash, bookmark.description, bookmark.y_offset_, new_uuid());
+        }
     }
     for (const auto& [hash, highlight] : highlights) {
         if (!highlight.text_annot.empty()) {
@@ -1455,15 +1468,29 @@ void DatabaseManager::split_database(const std::wstring& local_database_path, co
         }
     }
     for (const auto& [hash, portal] : portals) {
-        insert_portal(
-            hash,
-            portal.dst.document_checksum,
-            portal.dst.book_state.offset_x,
-            portal.dst.book_state.offset_y,
-            portal.dst.book_state.zoom_level,
-            portal.src_offset_y,
-            new_uuid()
-        );
+        if (portal.src_offset_x.has_value()) {
+            insert_visible_portal(
+                hash,
+                portal.dst.document_checksum,
+                portal.dst.book_state.offset_x,
+                portal.dst.book_state.offset_y,
+                portal.dst.book_state.zoom_level,
+                portal.src_offset_x.value(),
+                portal.src_offset_y,
+                new_uuid()
+            );
+        }
+        else {
+            insert_portal(
+                hash,
+                portal.dst.document_checksum,
+                portal.dst.book_state.offset_x,
+                portal.dst.book_state.offset_y,
+                portal.dst.book_state.zoom_level,
+                portal.src_offset_y,
+                new_uuid()
+            );
+        }
     }
     set_version();
 
@@ -1619,7 +1646,15 @@ void DatabaseManager::import_json(std::wstring json_file_path, CachedChecksummer
         }
 
         for (const auto& bm : new_bookmarks) {
-            insert_bookmark(checksum, bm.description, bm.y_offset_, utf8_decode(bm.uuid));
+            if (bm.is_freetext()) {
+                insert_bookmark_freetext(checksum, bm);
+            }
+            else if (bm.begin_x != -1) {
+                insert_bookmark_marked(checksum, bm.description, bm.begin_x, bm.y_offset_, utf8_decode(bm.uuid));
+            }
+            else {
+                insert_bookmark(checksum, bm.description, bm.y_offset_, utf8_decode(bm.uuid));
+            }
         }
 
         for (const auto& mark : new_marks) {
@@ -1650,13 +1685,25 @@ void DatabaseManager::import_json(std::wstring json_file_path, CachedChecksummer
             }
         }
         for (const auto& portal : new_portals) {
-            insert_portal(checksum,
-                portal.dst.document_checksum,
-                portal.dst.book_state.offset_x,
-                portal.dst.book_state.offset_y,
-                portal.dst.book_state.zoom_level,
-                portal.src_offset_y,
-                utf8_decode(portal.uuid));
+            if (portal.src_offset_x.has_value()) {
+                insert_visible_portal(checksum,
+                    portal.dst.document_checksum,
+                    portal.dst.book_state.offset_x,
+                    portal.dst.book_state.offset_y,
+                    portal.dst.book_state.zoom_level,
+                    portal.src_offset_x.value(),
+                    portal.src_offset_y,
+                    utf8_decode(portal.uuid));
+            }
+            else {
+                insert_portal(checksum,
+                    portal.dst.document_checksum,
+                    portal.dst.book_state.offset_x,
+                    portal.dst.book_state.offset_y,
+                    portal.dst.book_state.zoom_level,
+                    portal.src_offset_y,
+                    utf8_decode(portal.uuid));
+            }
         }
 
     }
@@ -1690,7 +1737,7 @@ std::string create_select_query(std::string table_name,
         }
 
         if (std::holds_alternative<char>(value)) {
-            ss << ukey << L"='" << std::get<char>(value) << L"'";
+            ss << ukey << L"='" << esc(std::get<char>(value)) << L"'";
         }
 
         if (std::holds_alternative<int>(value)) {
@@ -1712,7 +1759,30 @@ std::string create_select_query(std::string table_name,
 
 void DatabaseManager::ensure_database_compatibility(const std::wstring& local_db_file_path, const std::wstring& global_db_file_path) {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+
+    bool had_highlights_table = false;
+    {
+        std::vector<std::wstring> table_names;
+        char* err = nullptr;
+        int rc = sqlite3_exec(
+            global_db,
+            "SELECT name FROM sqlite_master WHERE type='table' AND name='highlights';",
+            wstring_select_callback,
+            &table_names,
+            &err);
+        if (rc == SQLITE_OK && !table_names.empty()) {
+            had_highlights_table = true;
+        }
+        else if (err) {
+            sqlite3_free(err);
+        }
+    }
+
     create_tables();
+
+    if (!had_highlights_table && get_version() == 0) {
+        set_version();
+    }
 
     // if the database is still using absolute paths instead of checksums, update all paths to checksums
     std::vector<std::pair<std::wstring, std::wstring>> prev_path_hash_pairs;

@@ -134,10 +134,10 @@ void BookMark::from_json(const QJsonObject& json_object)
 {
     y_offset_ = json_object["y_offset"].toDouble();
     description = json_object["description"].toString().toStdWString();
-    begin_x = json_object["begin_x"].toDouble();
-    begin_y = json_object["begin_y"].toDouble();
-    end_x = json_object["end_x"].toDouble();
-    end_y = json_object["end_y"].toDouble();
+    begin_x = json_object.contains("begin_x") ? json_object["begin_x"].toDouble() : -1.0;
+    begin_y = json_object.contains("begin_y") ? json_object["begin_y"].toDouble() : -1.0;
+    end_x = json_object.contains("end_x") ? json_object["end_x"].toDouble() : -1.0;
+    end_y = json_object.contains("end_y") ? json_object["end_y"].toDouble() : -1.0;
 
     if (json_object.contains("color_red")) {
         color[0] = json_object["color_red"].toDouble();
@@ -313,6 +313,9 @@ AbsoluteRect BookMark::get_rectangle() const{
 }
 
 AbsoluteRect Portal::get_rectangle() const{
+    if (!src_offset_x.has_value()) {
+        return AbsoluteRect{};
+    }
 
     return AbsoluteRect(
         AbsoluteDocumentPos{ src_offset_x.value() - BOOKMARK_RECT_SIZE, src_offset_y - BOOKMARK_RECT_SIZE},
