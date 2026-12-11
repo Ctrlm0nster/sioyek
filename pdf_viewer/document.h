@@ -93,7 +93,7 @@ class Document : public QObject {
 private:
     void stop_background_threads();
 
-    std::mutex drawings_mutex;
+    std::recursive_mutex drawings_mutex;
     std::map<int, std::vector<FreehandDrawing>> page_freehand_drawings;
     // it means we have modified freehand drawings since the document was loaded
     // which means that when we exit, we must write the modified drawings to the drawings file
@@ -156,7 +156,7 @@ private:
 
     // label of the pages, e.g. "i", "ii", "iii", "1", "2", "3", etc.
     std::vector<std::wstring> page_labels;
-    std::mutex page_dims_mutex;
+    std::recursive_mutex page_dims_mutex;
     std::string correct_password = "";
     bool password_was_correct = false;
     bool document_needs_password = false;

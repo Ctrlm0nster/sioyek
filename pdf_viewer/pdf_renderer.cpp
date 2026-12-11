@@ -420,6 +420,15 @@ void PdfRenderer::run_search(int thread_index)
             int page_begin = 0;
             int page_end = num_pages_in_document - 1;
 
+            if (num_pages_in_document <= 0) {
+                req.search_results_mutex->lock();
+                req.search_results->clear();
+                *req.is_searching = false;
+                req.search_results_mutex->unlock();
+                emit search_advance();
+                continue;
+            }
+
             if (req.range) {
                 page_begin = req.range.value().first - 1;
                 page_end = req.range.value().second - 1;
@@ -731,14 +740,20 @@ void PdfRenderer::run(int thread_index) {
                     fz_clear_pixmap_with_value(mupdf_context, rendered_pixmap, 0xFF);
                     draw_device = fz_new_draw_device(mupdf_context, transform_matrix, rendered_pixmap);
 
-                    if (req.should_render_annotations) {
-                        fz_run_page(mupdf_context, page, draw_device, fz_identity, nullptr); // todo: use cookie to report progress
+                    fz_try(mupdf_context) {
+                        if (req.should_render_annotations) {
+                            fz_run_page(mupdf_context, page, draw_device, fz_identity, nullptr); // todo: use cookie to report progress
+                        }
+                        else {
+                            fz_run_page_contents(mupdf_context, page, draw_device, fz_identity, nullptr); // todo: use cookie to report progress
+                        }
                     }
-                    else {
-                        fz_run_page_contents(mupdf_context, page, draw_device, fz_identity, nullptr); // todo: use cookie to report progress
+                    fz_always(mupdf_context) {
+                        fz_close_device(mupdf_context, draw_device);
                     }
-
-                    fz_close_device(mupdf_context, draw_device);
+                    fz_catch(mupdf_context) {
+                        fz_rethrow(mupdf_context);
+                    }
 
                 }
 

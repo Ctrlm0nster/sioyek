@@ -860,6 +860,8 @@ bool PdfViewWidget::get_page_render_params(int page_number, bool in_overview, Pa
 
     float page_width = d->get_page_width(page_number);
     float page_height = d->get_page_height(page_number);
+    float orig_page_width = page_width;
+    float orig_page_height = page_height;
     PagelessDocumentRect page_rect({ 0, 0, page_width, page_height });
     if ((page_width <= 0) || (page_height <= 0)) return false;
 
@@ -891,9 +893,13 @@ bool PdfViewWidget::get_page_render_params(int page_number, bool in_overview, Pa
     for (int i = 0; i < nh * nv; i++) {
         int index = is_sliced ? i : -1;
 
+        // Use unscaled document dimensions for document-space slice coordinates because
+        // DocumentView::document_to_virtual_pos already applies the SAME_WIDTH factor.
+        float slice_page_width = in_overview ? page_width : orig_page_width;
+        float slice_page_height = in_overview ? page_height : orig_page_height;
         PagelessDocumentRect slice_document_rect = is_sliced ?
-            get_slice_document_rect(i, nh, nv, page_width, page_height) :
-            PagelessDocumentRect({ 0, 0, page_width, page_height });
+            get_slice_document_rect(i, nh, nv, slice_page_width, slice_page_height) :
+            PagelessDocumentRect({ 0, 0, slice_page_width, slice_page_height });
 
         NormalizedWindowRect slice_window_rect = in_overview ? 
             document_to_overview_rect(DocumentRect(slice_document_rect, page_number)) :

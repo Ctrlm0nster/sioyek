@@ -2346,7 +2346,8 @@ public:
         window_rect.y0 += 1;
         QRect window_qrect = QRect(window_rect.x0, window_rect.y0, window_rect.width(), window_rect.height());
 
-        float ratio = QGuiApplication::primaryScreen()->devicePixelRatio();
+        QScreen* primary_screen = QGuiApplication::primaryScreen();
+        float ratio = primary_screen ? primary_screen->devicePixelRatio() : 1.0f;
         QPixmap pixmap(static_cast<int>(window_qrect.width() * ratio), static_cast<int>(window_qrect.height() * ratio));
         pixmap.setDevicePixelRatio(ratio);
 
@@ -2390,7 +2391,8 @@ public:
         window_rect.y0 += 1;
         QRect window_qrect = QRect(window_rect.x0, window_rect.y0, window_rect.width(), window_rect.height());
 
-        float ratio = QGuiApplication::primaryScreen()->devicePixelRatio();
+        QScreen* primary_screen = QGuiApplication::primaryScreen();
+        float ratio = primary_screen ? primary_screen->devicePixelRatio() : 1.0f;
         QPixmap pixmap(static_cast<int>(window_qrect.width() * ratio), static_cast<int>(window_qrect.height() * ratio));
         pixmap.setDevicePixelRatio(ratio);
 
@@ -5986,7 +5988,9 @@ public:
             source_rect = widget->get_overview_source_rect();
 
             if (TOUCH_MODE) {
-                TouchTextEdit* paper_name_editor = dynamic_cast<TouchTextEdit*>(widget->current_widget_stack.back());
+                TouchTextEdit* paper_name_editor = widget->current_widget_stack.empty() ?
+                    nullptr :
+                    dynamic_cast<TouchTextEdit*>(widget->current_widget_stack.back());
                 if (paper_name_editor) {
                     paper_name_editor->set_text(paper_name.value());
                     widget->close_overview();

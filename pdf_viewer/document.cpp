@@ -700,6 +700,7 @@ float Document::get_page_height(int page_index) {
 }
 
 float Document::get_page_width(int page_index) {
+    std::lock_guard guard(page_dims_mutex);
     if ((page_index >= 0) && (page_index < page_widths.size())) {
         return page_widths[page_index];
     }
@@ -1134,9 +1135,11 @@ void Document::load_page_dimensions(bool force_load_now) {
 
         // clone the main context for use in the background thread
         fz_context* context_ = fz_clone_context(context);
+        fz_document* doc_ = nullptr;
+        fz_page* page = nullptr;
         fz_try(context_) {
             //			fz_document* doc_ = fz_open_document(context_, utf8_encode(file_name).c_str());
-            fz_document* doc_ = open_document_with_file_name(context_, file_name);
+            doc_ = open_document_with_file_name(context_, file_name);
             //fz_layout_document(context_, doc, 600, 800, 20);
             load_document_metadata_from_db();
 
@@ -1145,7 +1148,7 @@ void Document::load_page_dimensions(bool force_load_now) {
                 if (!is_page_dimensions_loading_required.load()) {
                     break;
                 }
-                fz_page* page = fz_load_page(context_, doc_, i);
+                page = fz_load_page(context_, doc_, i);
                 fz_page_label(context_, page, label_buffer, N);
                 page_labels_.push_back(utf8_decode(label_buffer));
                 if (page_labels_.back().size() == 0) {
@@ -1162,6 +1165,7 @@ void Document::load_page_dimensions(bool force_load_now) {
                 acc_height_ += page_height;
 
                 fz_drop_page(context_, page);
+                page = nullptr;
             }
 
 
@@ -1180,7 +1184,9 @@ void Document::load_page_dimensions(bool force_load_now) {
                 detected_paper_name = detect_paper_name(context_, doc_);
             }
             //db_manager->set_actual_document_name(get_checksum(), detected_paper_name);
-
+        }
+        fz_always(context_) {
+            fz_drop_page(context_, page);
             fz_drop_document(context_, doc_);
         }
         fz_catch(context_) {
@@ -1432,10 +1438,12 @@ void Document::index_document() {
         int num_added_toc_entries = 0;
 
         fz_context* context_ = fz_clone_context(context);
+        fz_document* doc_ = nullptr;
+        fz_stext_page* stext_page = nullptr;
         fz_try(context_) {
 
             //			fz_document* doc_ = fz_open_document(context_, utf8_encode(file_name).c_str());
-            fz_document* doc_ = open_document_with_file_name(context_, file_name);
+            doc_ = open_document_with_file_name(context_, file_name);
 
             if (document_needs_password) {
                 fz_authenticate_password(context_, doc_, correct_password.c_str());
@@ -1447,7 +1455,7 @@ void Document::index_document() {
                 }
 
                 // we don't use get_stext_with_page_number here on purpose because it would lead to many unnecessary allocations
-                fz_stext_page* stext_page = fz_new_stext_page_from_page_number(context_, doc_, i, nullptr);
+                stext_page = fz_new_stext_page_from_page_number(context_, doc_, i, nullptr);
 
                 std::vector<fz_stext_char*> flat_chars;
                 get_flat_chars_from_stext_page(stext_page, flat_chars);
@@ -1468,9 +1476,11 @@ void Document::index_document() {
                 }
 
                 fz_drop_stext_page(context_, stext_page);
+                stext_page = nullptr;
             }
-
-
+        }
+        fz_always(context_) {
+            fz_drop_stext_page(context_, stext_page);
             fz_drop_document(context_, doc_);
         }
         fz_catch(context_) {
@@ -3593,6 +3603,7 @@ const std::vector<FreehandDrawing>& Document::get_page_drawings(int page) {
 }
 
 std::vector<SelectedObjectIndex> Document::get_page_intersecting_drawing_indices(int page, AbsoluteRect absolute_rect, bool mask[26]) {
+    std::lock_guard guard(drawings_mutex);
     std::vector<SelectedObjectIndex> indices;
     std::vector<FreehandDrawing>& page_drawings = page_freehand_drawings[page];
 
@@ -3614,16 +3625,19 @@ std::vector<SelectedObjectIndex> Document::get_page_intersecting_drawing_indices
 }
 
 void Document::delete_all_page_drawings(int page) {
+    std::lock_guard guard(drawings_mutex);
     page_freehand_drawings[page].clear();
     is_drawings_dirty = true;
 }
 
 void Document::delete_all_drawings() {
+    std::lock_guard guard(drawings_mutex);
     page_freehand_drawings.clear();
     is_drawings_dirty = true;
 }
 
 void Document::delete_page_intersecting_drawings(int page, AbsoluteRect absolute_rect, bool mask[26]) {
+    std::lock_guard guard(drawings_mutex);
     std::vector<FreehandDrawing>& page_drawings = page_freehand_drawings[page];
     std::vector<SelectedObjectIndex> indices_to_delete = get_page_intersecting_drawing_indices(page, absolute_rect, mask);
 
@@ -3684,7 +3698,7 @@ std::wstring Document::get_annotations_file_path() {
 
 
 void Document::load_drawings_async() {
-    std::lock_guard<std::mutex> guard(drawings_mutex);
+    std::lock_guard guard(drawings_mutex);
     if (drawing_load_thread.has_value() && drawing_load_thread->joinable()) {
         drawing_load_thread->join();
     }
@@ -3838,6 +3852,7 @@ void Document::load_drawings() {
 
         QJsonObject root = json_document.object();
         QJsonObject drawings_object = root["drawings"].toObject();
+        std::lock_guard guard(drawings_mutex);
         page_freehand_drawings.clear();
         is_drawings_dirty = false;
 
