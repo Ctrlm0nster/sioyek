@@ -1,0 +1,611 @@
+#include <QCoreApplication>
+#include <QDir>
+#include <QFile>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QTemporaryDir>
+#include <QTimer>
+
+#include <cassert>
+#include <cmath>
+#include <cstdlib>
+#include <fstream>
+#include <iostream>
+#include <stdexcept>
+#include <string>
+#include <vector>
+
+#include <sqlite3.h>
+
+#include "book.h"
+#include "checksum.h"
+#include "config.h"
+#include "coordinates.h"
+#include "database.h"
+#include "document.h"
+#include "document_view.h"
+#include "input.h"
+#include "main_widget.h"
+#include "path.h"
+#include "pdf_renderer.h"
+#include "utils.h"
+
+// Globals normally defined in main.cpp
+std::string APPLICATION_VERSION = "3.0.0-dev";
+int DATABASE_VERSION = 2;
+std::wstring APPLICATION_NAME = L"sioyek";
+std::string LOG_FILE_NAME = "sioyek_log.txt";
+std::ofstream LOG_FILE;
+
+Path standard_data_path;
+Path default_config_path(L"");
+Path default_keys_path(L"");
+std::vector<Path> user_config_paths = {};
+std::vector<Path> user_keys_paths = {};
+Path database_file_path(L"");
+Path local_database_file_path(L"");
+Path global_database_file_path(L"");
+Path tutorial_path(L"");
+
+Path last_opened_file_address_path(L"");
+Path auto_config_path(L"");
+Path downloaded_papers_path(L"");
+ScratchPad global_scratchpad;
+
+int next_window_id = 0;
+std::vector<MainWidget*> windows;
+QString global_font_family;
+
+bool DEBUG = false;
+
+static int failures = 0;
+
+#define CHECK(cond, msg)                                                                           \
+    do {                                                                                           \
+        if (!(cond)) {                                                                             \
+            std::cerr << "[FAIL] " << __func__ << ":" << __LINE__ << ": " << (msg) << "\n";        \
+            ++failures;                                                                            \
+        }                                                                                          \
+    } while (0)
+
+static void test_database_bugs() {
+    QTemporaryDir tmp;
+    CHECK(tmp.isValid(), "Temporary directory should be valid");
+
+    const std::wstring local_db_path = tmp.filePath("local.db").toStdWString();
+    const std::wstring global_db_path = tmp.filePath("shared.db").toStdWString();
+
+    DatabaseManager db;
+    CHECK(db.open(local_db_path, global_db_path), "DatabaseManager::open should succeed");
+    db.ensure_database_compatibility(local_db_path, global_db_path);
+    db.ensure_schema_compatibility();
+
+    // 1. Fresh split DB must be at DATABASE_VERSION after compatibility checks (not stuck at 0).
+    CHECK(db.get_version() == DATABASE_VERSION,
+          "Fresh split database should have PRAGMA user_version == DATABASE_VERSION");
+
+    // 2. select_highlight_with_type must select 10 columns (including text_annot) matching highlight_select_callback.
+    CHECK(db.insert_highlight_with_annotation("doc_hash_1", L"highlight desc", L"note text",
+                                              10.0f, 20.0f, 30.0f, 40.0f, 'a', L"hl-uuid-1"),
+          "insert_highlight_with_annotation should succeed");
+
+    std::vector<Highlight> selected_hl;
+    CHECK(db.select_highlight_with_type("doc_hash_1", 'a', selected_hl),
+          "select_highlight_with_type should succeed");
+    CHECK(selected_hl.size() == 1, "select_highlight_with_type should return 1 highlight");
+    if (selected_hl.size() == 1) {
+        CHECK(selected_hl[0].text_annot == L"note text",
+              "select_highlight_with_type must preserve text_annot");
+        CHECK(selected_hl[0].uuid == "hl-uuid-1",
+              "select_highlight_with_type must preserve uuid");
+    }
+
+    // 3. SQL escaping for single quote in mark symbol, highlight type, and freetext font_face.
+    CHECK(db.insert_mark("doc_hash_1", '\'', 123.0f, L"mark-quote-uuid"),
+          "insert_mark with quote symbol should succeed");
+    std::vector<std::pair<std::string, float>> global_marks;
+    CHECK(db.select_global_mark('\'', global_marks),
+          "select_global_mark with quote symbol should succeed");
+    CHECK(global_marks.size() == 1, "select_global_mark should find quote mark");
+    CHECK(db.update_mark("doc_hash_1", '\'', 456.0f, {}, {}),
+          "update_mark with quote symbol should succeed");
+    CHECK(db.delete_mark_with_symbol('\''),
+          "delete_mark_with_symbol with quote symbol should succeed");
+
+    CHECK(db.insert_highlight_with_annotation("doc_hash_1", L"highlight desc", L"note text",
+                                              10.0f, 20.0f, 30.0f, 40.0f, '\'', L"hl-quote-uuid"),
+          "insert_highlight_with_annotation with quote type should succeed");
+    std::vector<Highlight> quote_hls;
+    CHECK(db.select_highlight_with_type("doc_hash_1", '\'', quote_hls),
+          "select_highlight_with_type with quote type should succeed");
+    CHECK(quote_hls.size() == 1, "select_highlight_with_type should find quote-type highlight");
+
+    BookMark freetext_bm;
+    freetext_bm.description = L"freetext";
+    freetext_bm.y_offset_ = 100.0f;
+    freetext_bm.begin_x = 1.0f;
+    freetext_bm.begin_y = 2.0f;
+    freetext_bm.end_x = 3.0f;
+    freetext_bm.end_y = 4.0f;
+    freetext_bm.color[0] = 0.2f;
+    freetext_bm.color[1] = 0.3f;
+    freetext_bm.color[2] = 0.4f;
+    freetext_bm.font_size = 14.0f;
+    freetext_bm.font_face = L"Font'Name";
+    freetext_bm.uuid = "bm-ft-1";
+    CHECK(db.insert_bookmark_freetext("doc_hash_1", freetext_bm),
+          "insert_bookmark_freetext with quote in font_face should succeed");
+
+    // 4. import_json must preserve freetext bookmark fields and visible portal src_offset_x.
+    QJsonObject import_root;
+    QJsonArray bms_arr;
+    QJsonObject bm_obj;
+    bm_obj["document_checksum"] = "doc_hash_import";
+    bm_obj["description"] = "imported freetext";
+    bm_obj["y_offset"] = 100.0;
+    bm_obj["begin_x"] = 10.0;
+    bm_obj["begin_y"] = 20.0;
+    bm_obj["end_x"] = 30.0;
+    bm_obj["end_y"] = 40.0;
+    bm_obj["color_red"] = 0.1;
+    bm_obj["color_green"] = 0.2;
+    bm_obj["color_blue"] = 0.3;
+    bm_obj["font_size"] = 16.0;
+    bm_obj["font_face"] = "Sans";
+    bm_obj["uuid"] = "imp-bm-1";
+    bm_obj["creation_time"] = "2026-01-01 00:00:00";
+    bm_obj["modification_time"] = "2026-01-01 00:00:00";
+    bms_arr.append(bm_obj);
+
+    QJsonArray portals_arr;
+    QJsonObject p_obj;
+    p_obj["src_document"] = "doc_hash_import";
+    p_obj["dst_document"] = "doc_hash_dst";
+    p_obj["src_offset_y"] = 50.0;
+    p_obj["src_offset_x"] = 25.0;
+    p_obj["dst_offset_x"] = 5.0;
+    p_obj["dst_offset_y"] = 6.0;
+    p_obj["dst_zoom_level"] = 1.5;
+    p_obj["uuid"] = "imp-portal-1";
+    p_obj["creation_time"] = "2026-01-01 00:00:00";
+    p_obj["modification_time"] = "2026-01-01 00:00:00";
+    portals_arr.append(p_obj);
+
+    QJsonObject doc_obj;
+    doc_obj["checksum"] = "doc_hash_import";
+    doc_obj["offset_x"] = 0.0;
+    doc_obj["offset_y"] = 0.0;
+    doc_obj["zoom_level"] = 1.0;
+    doc_obj["bookmarks"] = bms_arr;
+    doc_obj["portals"] = portals_arr;
+
+    QJsonArray docs_arr;
+    docs_arr.append(doc_obj);
+    import_root["documents"] = docs_arr;
+
+    QString json_path = tmp.filePath("import_test.json");
+    {
+        QFile jf(json_path);
+        CHECK(jf.open(QIODevice::WriteOnly), "open import_test.json");
+        jf.write(QJsonDocument(import_root).toJson());
+    }
+    CachedChecksummer import_cs({});
+    db.import_json(json_path.toStdWString(), &import_cs);
+
+    std::vector<BookMark> imported_bms;
+    CHECK(db.select_bookmark("doc_hash_import", imported_bms), "select imported bookmarks");
+    CHECK(imported_bms.size() == 1 && imported_bms[0].is_freetext(),
+          "import_json must preserve freetext bookmark fields");
+
+    std::vector<Portal> imported_portals;
+    CHECK(db.select_links("doc_hash_import", imported_portals), "select imported portals");
+    CHECK(imported_portals.size() == 1 && imported_portals[0].src_offset_x.has_value(),
+          "import_json must preserve visible portal src_offset_x");
+}
+
+static void test_book_bugs() {
+    // 1. Portal::get_rectangle on invisible portal (!src_offset_x.has_value()) must not throw.
+    Portal invisible;
+    invisible.src_offset_y = 42.0f;
+    invisible.src_offset_x = {};
+    bool threw = false;
+    try {
+        (void)invisible.get_rectangle();
+    } catch (const std::bad_optional_access&) {
+        threw = true;
+    }
+    CHECK(!threw, "Portal::get_rectangle on invisible portal must not throw std::bad_optional_access");
+
+    // 2. BookMark::from_json without begin_y/end_y must not become freetext.
+    QJsonObject bm_json;
+    bm_json["y_offset"] = 123.0;
+    bm_json["description"] = "plain bookmark";
+    BookMark plain_bm;
+    plain_bm.from_json(bm_json);
+    CHECK(!plain_bm.is_freetext(),
+          "BookMark::from_json without begin_y/end_y must not set is_freetext() == true");
+}
+
+static void test_document_bugs() {
+    QTemporaryDir tmp;
+    CHECK(tmp.isValid(), "Temporary directory should be valid");
+    const std::wstring l_path = tmp.filePath("l.db").toStdWString();
+    const std::wstring g_path = tmp.filePath("g.db").toStdWString();
+    DatabaseManager db;
+    CHECK(db.open(l_path, g_path), "DB open for Document test");
+    db.ensure_database_compatibility(l_path, g_path);
+
+    fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    CHECK(ctx != nullptr, "fz_new_context should succeed");
+    CachedChecksummer checksummer({});
+    DocumentManager dm(ctx, &db, &checksummer);
+    Document* doc = dm.get_document(L"nonexistent_test_doc.pdf");
+    CHECK(doc != nullptr, "DocumentManager::get_document should return a Document");
+
+    // 1. delete_highlight on empty highlights must not crash/underflow.
+    Highlight dummy_hl;
+    dummy_hl.description = L"x";
+    doc->delete_highlight(dummy_hl);
+
+    // 2. delete_highlight when hl is not present in non-empty highlights must not underflow/loop OOB.
+    doc->add_highlight(L"existing", {}, {0.0f, 0.0f}, {1.0f, 1.0f}, 'a');
+    doc->delete_highlight(dummy_hl);
+    CHECK(doc->get_highlights().size() == 1,
+          "delete_highlight for non-matching hl should leave existing highlights intact");
+
+    // 3. find_reference_page_with_reference_text & get_page_from_character_offset on empty index must not underflow.
+    CHECK(doc->find_reference_page_with_reference_text(L"foo") == -1,
+          "find_reference_page_with_reference_text on empty index should return -1");
+    CHECK(doc->get_page_from_character_offset(10) == 0,
+          "get_page_from_character_offset on empty index should not underflow");
+
+    // 4. get_marks_json must export marks, not portals.
+    doc->add_mark('m', 50.0f, {}, {});
+    QJsonArray marks_arr = doc->get_marks_json();
+    CHECK(marks_arr.size() == 1, "get_marks_json should export added marks (not portals)");
+
+    // 5. get_page_size_smart on unopen/null pixmap must not crash.
+    (void)doc->get_page_size_smart(false, 0, nullptr, nullptr, nullptr);
+
+    // 6. CharacterIterator(nullptr) must not crash.
+    CharacterIterator null_it(nullptr);
+    CHECK(null_it == CharacterIterator(nullptr, nullptr, nullptr),
+          "CharacterIterator(nullptr) must equal empty iterator");
+
+    // 7. Out-of-bounds index guards in Document methods.
+    doc->delete_highlight_with_index(-1);
+    doc->delete_bookmark_with_index(-1);
+    doc->update_highlight_type(-1, 'b');
+    int out_idx = -1, out_page = -1;
+    (void)doc->get_ith_next_line_from_absolute_y(0, 0, 1, true, &out_idx, &out_page);
+
+    fz_drop_context(ctx);
+}
+
+static void test_document_view_bugs() {
+    QTemporaryDir tmp;
+    DatabaseManager db;
+    db.open(tmp.filePath("l.db").toStdWString(), tmp.filePath("g.db").toStdWString());
+    fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    CachedChecksummer checksummer({});
+    DocumentManager dm(ctx, &db, &checksummer);
+    DocumentView view(&db, &dm, &checksummer);
+
+    // 1. get_page_space_y must return page_space_y (distinct from page_space_x).
+    view.set_page_space_x(11.0f);
+    view.set_page_space_y(27.0f);
+    CHECK(std::abs(view.get_page_space_y() - 27.0f) < 1e-4f,
+          "DocumentView::get_page_space_y must return page_space_y, not page_space_x");
+
+    // 2. zoom_in_cursor when zoom_level == 0 must not produce NaN offset.
+    view.set_zoom_level(0.0f, true);
+    view.set_offset_x(10.0f);
+    view.set_offset_y(20.0f);
+    view.zoom_in_cursor({100, 100});
+    CHECK(std::isfinite(view.get_offset_x()) && std::isfinite(view.get_offset_y()),
+          "DocumentView::zoom_in_cursor at zoom_level=0 must not produce NaN offsets");
+
+    // 3. window_to_normalized_window_pos with 0 view dimensions must not produce NaN/Inf.
+    view.on_view_size_change(0, 0);
+    NormalizedWindowPos npos = view.window_to_normalized_window_pos({10, 10});
+    CHECK(std::isfinite(npos.x) && std::isfinite(npos.y),
+          "window_to_normalized_window_pos with 0 view size must not produce NaN/Inf");
+
+    // 4. document_to_virtual_pos with empty cached_virtual_rects / invalid page must not crash OOB.
+    VirtualPos vpos = view.document_to_virtual_pos(DocumentPos{-1, 0.0f, 0.0f});
+    CHECK(std::isfinite(vpos.x) && std::isfinite(vpos.y),
+          "document_to_virtual_pos with invalid page must not crash");
+
+    fz_drop_context(ctx);
+}
+
+static void test_utils_bugs() {
+    // 1. search_text_with_index: empty page_begin_indices must not underflow/crash.
+    std::vector<int> empty_indices;
+    auto empty_res = search_text_with_index(L"hello", empty_indices, L"hello",
+                                            SearchCaseSensitivity::CaseInsensitive, 0, 0, 0);
+    CHECK(empty_res.empty(), "search_text_with_index with empty page_begin_indices must return empty");
+
+    // 2. search_text_with_index: bounded [min_page, max_page] must not emit bogus match or scan past max_page.
+    std::wstring index = L"aaaa bbbb cccc";
+    std::vector<int> page_begins = {0, 5, 10};
+    auto bounded_res = search_text_with_index(index, page_begins, L"cccc",
+                                              SearchCaseSensitivity::CaseSensitive, 0, 0, 1);
+    CHECK(bounded_res.empty(),
+          "search_text_with_index bounded to pages [0,1] must not return matches from page 2");
+
+    // 3. get_path_unique_prefix on empty input must not underflow size_t.
+    std::vector<std::wstring> empty_paths;
+    auto prefixes = get_path_unique_prefix(empty_paths);
+    CHECK(prefixes.empty(), "get_path_unique_prefix on empty input must return empty");
+
+    // 4. get_flat_words_from_flat_chars & get_word_rect_list_from_flat_chars must include final word.
+    fz_stext_char c1{}, c2{}, c3{};
+    c1.c = 'h'; c1.quad = {{0, 0}, {5, 0}, {0, 10}, {5, 10}};
+    c2.c = ' '; c2.quad = {{5, 0}, {10, 0}, {5, 10}, {10, 10}};
+    c3.c = '!'; c3.quad = {{30, 0}, {35, 0}, {30, 10}, {35, 10}};
+    std::vector<fz_stext_char*> chars = {&c1, &c2, &c3};
+    std::vector<PagelessDocumentRect> word_rects;
+    get_flat_words_from_flat_chars(chars, word_rects, nullptr);
+    CHECK(word_rects.size() == 2,
+          "get_flat_words_from_flat_chars must include the final word");
+
+    std::vector<std::wstring> words;
+    std::vector<std::vector<PagelessDocumentRect>> word_char_rects;
+    get_word_rect_list_from_flat_chars(chars, words, word_char_rects);
+    CHECK(words.size() == 2 && words[0] == L"h " && words[1] == L"!",
+          "get_word_rect_list_from_flat_chars must include the final word");
+
+    // 5. find_first_regex_match on invalid regex must not crash with uncaught std::regex_error.
+    bool regex_threw = false;
+    try {
+        (void)find_first_regex_match(L"abc", L"[unclosed");
+    } catch (const std::regex_error&) {
+        regex_threw = true;
+    }
+    CHECK(!regex_threw, "find_first_regex_match must catch std::regex_error on invalid regex");
+
+    // 6. String/path/color edge-case bounds guards.
+    CHECK(get_f_key(L"<>") == 0 && get_f_key(L"f") == 0 && get_f_key(L"") == 0,
+          "get_f_key must handle short/empty strings safely");
+    std::vector<std::wstring> split_res;
+    split_key_string(L"a", L"ab", split_res);
+    CHECK(split_res.size() == 1 && split_res[0] == L"a",
+          "split_key_string must handle needle longer than haystack");
+    CHECK(add_redundant_dot_to_path(L"/") == L"/" && add_redundant_dot_to_path(L"").empty(),
+          "add_redundant_dot_to_path must handle '/' and empty strings safely");
+    float color_out[3] = {0, 0, 0};
+    hexademical_to_normalized_color(L"abc", color_out, 3);
+    CHECK(type_name_similarity_score(L"", L"abc") == 0,
+          "type_name_similarity_score must handle empty strings safely");
+    (void)bound_rects({});
+}
+
+static void test_config_and_input_bugs() {
+    // 1. ConfigManager::deserialize_config on unknown key must not dereference null.
+    ConfigManager cm(Path(L""), Path(L""), {});
+    CHECK(!cm.deserialize_config("nonexistent_config_key_xyz", L"123"),
+          "ConfigManager::deserialize_config on unknown key must return false safely");
+
+    // 2. volume_up_command must be registered.
+    CHECK(cm.get_mut_config_with_name(L"volume_up_command") != nullptr,
+          "volume_up_command must be registered in ConfigManager");
+
+    // 3. ensure_between_0_and_1 / color validator must reject 1.5 and -0.5.
+    Config* bg = cm.get_mut_config_with_name(L"background_color");
+    CHECK(bg != nullptr && bg->validator != nullptr, "background_color config must exist with validator");
+    if (bg && bg->validator) {
+        CHECK(!bg->validator(L"1.5 0.5 0.5"), "Color validator must reject 1.5");
+        CHECK(!bg->validator(L"-0.5 0.5 0.5"), "Color validator must reject -0.5");
+        CHECK(bg->validator(L"0.5 0.5 0.5"), "Color validator must accept 0.5 0.5 0.5");
+    }
+
+    // 4. Cyclic `source` directives in ConfigManager::deserialize_file must not stack overflow.
+    QTemporaryDir tmp;
+    QString cfg_a = tmp.filePath("a.config");
+    QString cfg_b = tmp.filePath("b.config");
+    {
+        QFile fa(cfg_a);
+        CHECK(fa.open(QIODevice::WriteOnly), "open a.config");
+        fa.write(("source " + cfg_b + "\n").toUtf8());
+    }
+    {
+        QFile fb(cfg_b);
+        CHECK(fb.open(QIODevice::WriteOnly), "open b.config");
+        fb.write(("source " + cfg_a + "\n").toUtf8());
+    }
+    std::vector<std::string> changed;
+    cm.deserialize_file(&changed, cfg_a.toStdWString(), true);
+    CHECK(true, "Cyclic source config deserialization completed without stack overflow");
+
+    // 5. parse_menu_string must not infinite-loop on unexpected characters like '-'.
+    auto menu = parse_menu_string(nullptr, "test", "next_page-prev_page");
+    CHECK(menu != nullptr, "parse_menu_string must terminate on unexpected characters");
+}
+
+extern std::map<std::wstring, std::wstring> ADDITIONAL_COMMANDS;
+AbsoluteRect get_rect_from_string(std::wstring str, DocumentView* dv);
+AbsoluteDocumentPos get_point_from_string(std::wstring str);
+std::wstring strip_garbage_from_paper_name(std::wstring paper_name);
+
+static void test_batch3_bugs() {
+    QTemporaryDir tmp;
+    const std::wstring l_path = tmp.filePath("l3.db").toStdWString();
+    const std::wstring g_path = tmp.filePath("g3.db").toStdWString();
+    DatabaseManager db;
+    CHECK(db.open(l_path, g_path), "DB open for batch 3");
+    db.ensure_database_compatibility(l_path, g_path);
+
+    fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    CachedChecksummer cs({});
+    DocumentManager dm(ctx, &db, &cs);
+
+    // 1. Document::get_page_intersecting_drawing_indices with out-of-range drawing type must not read mask OOB.
+    Document* doc = dm.get_document(L"nonexistent_batch3.pdf");
+    FreehandDrawing bad_type_drawing;
+    bad_type_drawing.type = '!'; // outside 'a'..'z'
+    bad_type_drawing.points.push_back({{10.0f, 10.0f}, 1.0f});
+    doc->add_freehand_drawing(bad_type_drawing);
+    bool mask[26];
+    std::fill(std::begin(mask), std::end(mask), true);
+    auto hit = doc->get_page_intersecting_drawing_indices(0, AbsoluteRect({0, 0}, {100, 100}), mask);
+    CHECK(hit.empty(), "Out-of-range drawing type should not read mask OOB");
+
+    // 2. DocumentView null-document safety.
+    DocumentView view(&db, &dm, &cs);
+    view.set_offset_y(10.0f);
+    CHECK(view.get_highlight_index_in_pos({10, 10}) == -1,
+          "get_highlight_index_in_pos with null document must return -1");
+    view.goto_left();
+    view.goto_right();
+    view.goto_left_smart();
+    view.goto_right_smart();
+
+    // 3. find_closest_line_to_document_point with null page or line->first_char == nullptr.
+    int line_idx = -1;
+    CHECK(find_closest_line_to_document_point(nullptr, {0, 0}, &line_idx) == nullptr,
+          "find_closest_line_to_document_point(nullptr) must return nullptr");
+    fz_stext_line empty_line{};
+    empty_line.bbox = {100, 100, 200, 200};
+    empty_line.first_char = nullptr;
+    fz_stext_block text_blk{};
+    text_blk.type = FZ_STEXT_BLOCK_TEXT;
+    text_blk.u.t.first_line = &empty_line;
+    fz_stext_page fake_page{};
+    fake_page.first_block = &text_blk;
+    CHECK(find_closest_line_to_document_point(&fake_page, {0, 0}, &line_idx) == nullptr,
+          "find_closest_line_to_document_point must skip lines with null first_char");
+
+    // 4. get_path_extras_file_name on empty path must not throw std::bad_optional_access.
+    bool opt_threw = false;
+    try {
+        (void)get_path_extras_file_name(L"");
+    } catch (const std::bad_optional_access&) {
+        opt_threw = true;
+    }
+    CHECK(!opt_threw, "get_path_extras_file_name(L\"\") must not throw std::bad_optional_access");
+
+    // 5. get_rect_from_string / get_point_from_string malformed inputs must not throw or crash.
+    bool str_threw = false;
+    try {
+        (void)get_rect_from_string(L"W", &view);
+        (void)get_rect_from_string(L"1 2", &view);
+        (void)get_point_from_string(L"1");
+    } catch (const std::out_of_range&) {
+        str_threw = true;
+    }
+    CHECK(!str_threw, "get_rect_from_string / get_point_from_string must handle malformed strings safely");
+
+    // 6. ConfigManager::deserialize_file with new_command missing space must not register self-referential command.
+    QString bad_cfg = tmp.filePath("bad_cmd.config");
+    {
+        QFile f(bad_cfg);
+        CHECK(f.open(QIODevice::WriteOnly), "open bad_cmd.config");
+        f.write("new_command _no_space_cmd_test\n");
+    }
+    ConfigManager cm(Path(L""), Path(L""), {});
+    std::vector<std::string> changed;
+    cm.deserialize_file(&changed, bad_cfg.toStdWString(), true);
+    CHECK(ADDITIONAL_COMMANDS.find(L"_no_space_cmd_test") == ADDITIONAL_COMMANDS.end(),
+          "new_command without value must not register a self-referential command");
+
+    fz_drop_context(ctx);
+}
+
+static void test_batch4_bugs() {
+    // 1. DatabaseManager sqlite3_exec callbacks must handle SQL NULL columns safely.
+    QTemporaryDir tmp;
+    const std::wstring l_path = tmp.filePath("l4.db").toStdWString();
+    const std::wstring g_path = tmp.filePath("g4.db").toStdWString();
+    {
+        DatabaseManager db;
+        CHECK(db.open(l_path, g_path), "DB open for batch 4");
+        db.ensure_database_compatibility(l_path, g_path);
+    }
+
+    sqlite3* raw_db = nullptr;
+    CHECK(sqlite3_open(utf8_encode(g_path).c_str(), &raw_db) == SQLITE_OK, "raw sqlite3_open");
+    char* err = nullptr;
+    const char* sql =
+        "INSERT INTO highlights (document_path, desc, text_annot, type, begin_x, begin_y, end_x, end_y, uuid, creation_time, modification_time) "
+        "VALUES ('null_doc', NULL, NULL, NULL, 1.0, 2.0, 3.0, 4.0, NULL, NULL, NULL);"
+        "INSERT INTO bookmarks (document_path, desc, offset_y, uuid, creation_time, modification_time) "
+        "VALUES ('null_doc', NULL, 5.0, NULL, NULL, NULL);"
+        "INSERT INTO marks (document_path, symbol, offset_y, uuid, creation_time, modification_time) "
+        "VALUES ('null_doc', NULL, 6.0, NULL, NULL, NULL);";
+    CHECK(sqlite3_exec(raw_db, sql, nullptr, nullptr, &err) == SQLITE_OK, "insert NULL rows");
+    if (err) sqlite3_free(err);
+    sqlite3_close(raw_db);
+
+    DatabaseManager db;
+    CHECK(db.open(l_path, g_path), "reopen DB for batch 4");
+    std::vector<Highlight> hls;
+    CHECK(db.select_highlight("null_doc", hls) && hls.size() == 1, "select_highlight with NULL columns");
+    std::vector<BookMark> bms;
+    CHECK(db.select_bookmark("null_doc", bms) && bms.size() == 1, "select_bookmark with NULL columns");
+    std::vector<Mark> marks;
+    CHECK(db.select_mark("null_doc", marks) && marks.size() == 1, "select_mark with NULL columns");
+
+    // 2. find_regex_matches_in_stext_page with zero-length match regex must not crash/hang.
+    fz_stext_char ch1{}, ch2{};
+    ch1.c = 'b'; ch1.quad = {{0, 0}, {5, 0}, {0, 10}, {5, 10}};
+    ch2.c = 'c'; ch2.quad = {{5, 0}, {10, 0}, {5, 10}, {10, 10}};
+    std::vector<fz_stext_char*> fchars = {&ch1, &ch2};
+    std::vector<std::pair<int, int>> match_ranges;
+    std::vector<std::wstring> match_texts;
+    find_regex_matches_in_stext_page(fchars, std::wregex(L"a*"), match_ranges, match_texts);
+
+    // 3. strip_garbage_from_paper_name on empty / all-garbage strings must not read OOB.
+    CHECK(strip_garbage_from_paper_name(L"").empty(), "strip_garbage_from_paper_name(L\"\") must be empty");
+    CHECK(strip_garbage_from_paper_name(L"....").empty(), "strip_garbage_from_paper_name(L\"....\") must be empty");
+}
+
+static void test_batch5_bugs() {
+    // 1. deserialize_string_array with truncated QByteArray claiming large size must not allocate/loop.
+    QByteArray corrupt_bytes;
+    {
+        QDataStream ds(&corrupt_bytes, QIODevice::WriteOnly);
+        ds << static_cast<int>(100000);
+    }
+    QStringList parsed = deserialize_string_array(corrupt_bytes);
+    CHECK(parsed.isEmpty(), "deserialize_string_array on truncated stream must return empty list");
+
+    // 2. Document::get_page_lines on unopened/invalid page must not read page_widths OOB.
+    QTemporaryDir tmp;
+    const std::wstring l_path = tmp.filePath("l5.db").toStdWString();
+    const std::wstring g_path = tmp.filePath("g5.db").toStdWString();
+    DatabaseManager db;
+    CHECK(db.open(l_path, g_path), "DB open for batch 5");
+    db.ensure_database_compatibility(l_path, g_path);
+    fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    CachedChecksummer cs({});
+    DocumentManager dm(ctx, &db, &cs);
+    Document* doc = dm.get_document(L"nonexistent_batch5.pdf");
+    std::vector<std::wstring> line_texts;
+    auto lines = doc->get_page_lines(0, &line_texts);
+    CHECK(lines.empty(), "get_page_lines on unopened doc must return empty safely");
+
+    fz_drop_context(ctx);
+}
+
+int main(int argc, char** argv) {
+    QCoreApplication app(argc, argv);
+
+    test_database_bugs();
+    test_book_bugs();
+    test_document_bugs();
+    test_document_view_bugs();
+    test_utils_bugs();
+    test_config_and_input_bugs();
+    test_batch3_bugs();
+    test_batch4_bugs();
+    test_batch5_bugs();
+
+    if (failures > 0) {
+        std::cerr << failures << " regression check(s) FAILED\n";
+        return 1;
+    }
+    std::cout << "PASS: all bug regression checks passed\n";
+    return 0;
+}

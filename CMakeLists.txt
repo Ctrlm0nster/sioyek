@@ -260,6 +260,62 @@ if(SIOYEK_BUILD_TESTS)
     sioyek_enable_safety(sioyek_mupdf_test)
     add_test(NAME mupdf_runtime
       COMMAND sioyek_mupdf_test "${CMAKE_CURRENT_SOURCE_DIR}/tutorial.pdf")
+
+    qt_add_executable(sioyek_bug_regressions_test
+      tests/bug_regressions.cpp
+      resources.qrc
+      pdf_viewer/OpenWithApplication.cpp pdf_viewer/OpenWithApplication.h
+      pdf_viewer/RunGuard.cpp pdf_viewer/RunGuard.h
+      pdf_viewer/book.cpp pdf_viewer/book.h
+      pdf_viewer/checksum.cpp pdf_viewer/checksum.h
+      pdf_viewer/config.cpp pdf_viewer/config.h
+      pdf_viewer/coordinates.cpp pdf_viewer/coordinates.h
+      pdf_viewer/database.cpp pdf_viewer/database.h
+      pdf_viewer/document.cpp pdf_viewer/document.h
+      pdf_viewer/document_view.cpp pdf_viewer/document_view.h
+      pdf_viewer/input.cpp pdf_viewer/input.h
+      pdf_viewer/main_widget.cpp pdf_viewer/main_widget.h
+      pdf_viewer/mysortfilterproxymodel.cpp pdf_viewer/mysortfilterproxymodel.h
+      pdf_viewer/new_file_checker.cpp pdf_viewer/new_file_checker.h
+      pdf_viewer/path.cpp pdf_viewer/path.h
+      pdf_viewer/pdf_renderer.cpp pdf_viewer/pdf_renderer.h
+      pdf_viewer/pdf_view_widget.cpp pdf_viewer/pdf_view_widget.h
+      pdf_viewer/vulkan_canvas.cpp pdf_viewer/vulkan_canvas.h
+      pdf_viewer/render_types.cpp pdf_viewer/render_types.h
+      pdf_viewer/ui.cpp pdf_viewer/ui.h
+      pdf_viewer/utils.cpp pdf_viewer/utils.h
+      pdf_viewer/touchui/TouchAudioButtons.cpp pdf_viewer/touchui/TouchAudioButtons.h
+      pdf_viewer/touchui/TouchCheckbox.cpp pdf_viewer/touchui/TouchCheckbox.h
+      pdf_viewer/touchui/TouchConfigMenu.cpp pdf_viewer/touchui/TouchConfigMenu.h
+      pdf_viewer/touchui/TouchCopyOptions.cpp pdf_viewer/touchui/TouchCopyOptions.h
+      pdf_viewer/touchui/TouchDeleteButton.cpp pdf_viewer/touchui/TouchDeleteButton.h
+      pdf_viewer/touchui/TouchDrawControls.cpp pdf_viewer/touchui/TouchDrawControls.h
+      pdf_viewer/touchui/TouchGenericButtons.cpp pdf_viewer/touchui/TouchGenericButtons.h
+      pdf_viewer/touchui/TouchHighlightButtons.cpp pdf_viewer/touchui/TouchHighlightButtons.h
+      pdf_viewer/touchui/TouchListView.cpp pdf_viewer/touchui/TouchListView.h
+      pdf_viewer/touchui/TouchMacroEditor.cpp pdf_viewer/touchui/TouchMacroEditor.h
+      pdf_viewer/touchui/TouchMainMenu.cpp pdf_viewer/touchui/TouchMainMenu.h
+      pdf_viewer/touchui/TouchMarkSelector.cpp pdf_viewer/touchui/TouchMarkSelector.h
+      pdf_viewer/touchui/TouchPageSelector.cpp pdf_viewer/touchui/TouchPageSelector.h
+      pdf_viewer/touchui/TouchRangeSelectUI.cpp pdf_viewer/touchui/TouchRangeSelectUI.h
+      pdf_viewer/touchui/TouchRectangleSelectUI.cpp pdf_viewer/touchui/TouchRectangleSelectUI.h
+      pdf_viewer/touchui/TouchSearchButtons.cpp pdf_viewer/touchui/TouchSearchButtons.h
+      pdf_viewer/touchui/TouchSettings.cpp pdf_viewer/touchui/TouchSettings.h
+      pdf_viewer/touchui/TouchSlider.cpp pdf_viewer/touchui/TouchSlider.h
+      pdf_viewer/touchui/TouchTextEdit.cpp pdf_viewer/touchui/TouchTextEdit.h
+      pdf_viewer/synctex/synctex_parser.c pdf_viewer/synctex/synctex_parser.h
+      pdf_viewer/synctex/synctex_parser_utils.c pdf_viewer/synctex/synctex_parser_utils.h
+    )
+    target_include_directories(sioyek_bug_regressions_test PRIVATE
+      pdf_viewer mupdf/include ${SQLite3_INCLUDE_DIRS})
+    target_link_libraries(sioyek_bug_regressions_test PRIVATE
+      Qt::Core Qt::Gui Qt::Network Qt::GuiPrivate Qt::QuickWidgets Qt::Svg Qt::TextToSpeech Qt::Widgets
+      ${CMAKE_DL_LIBS} mupdf "${mupdf_out}/libmupdf-third.a" "${mupdf_out}/libmupdf-threads.a"
+      ${SIOYEK_HARFBUZZ_LIBS} ZLIB::ZLIB JPEG::JPEG Threads::Threads m fzf ${SIOYEK_SQLITE_TARGET})
+    sioyek_enable_safety(sioyek_bug_regressions_test)
+    target_compile_definitions(sioyek_bug_regressions_test PRIVATE
+      QT_DISABLE_DEPRECATED_UP_TO=${SIOYEK_QT_API_VERSION})
+    add_test(NAME bug_regressions COMMAND sioyek_bug_regressions_test)
   endif()
 endif()
 
