@@ -306,6 +306,9 @@ void DocumentView::set_offset_x(float new_offset_x) {
 
 void DocumentView::set_offset_y(float new_offset_y) {
     if (is_two_page_mode()) {
+        if (!current_document || zoom_level <= 0.0f) {
+            return;
+        }
         int num_pages = current_document->num_pages();
         float halfscreen_offset = !SCROLL_PAST_DOCUMENT_ENDS ? view_height / 2 / zoom_level : 0;
         int actual_num_pages = (num_pages + 1) / 2;
@@ -331,9 +334,9 @@ std::optional<PdfLink> DocumentView::get_link_in_pos(WindowPos pos) {
 }
 
 int DocumentView::get_highlight_index_in_pos(WindowPos window_pos) {
-    //auto [view_x, view_y] = window_to_absolute_document_pos(window_pos);
-
-    //fz_point pos = { view_x, view_y };
+    if (!current_document) {
+        return -1;
+    }
     AbsoluteDocumentPos pos = window_pos.to_absolute(this);
 
     // if multiple highlights contain the position, we return the smallest highlight
@@ -542,6 +545,9 @@ AbsoluteDocumentPos DocumentView::window_to_absolute_document_pos(WindowPos wind
 }
 
 NormalizedWindowPos DocumentView::window_to_normalized_window_pos(WindowPos window_pos) {
+    if (view_width <= 0 || view_height <= 0) {
+        return { 0.0f, 0.0f };
+    }
     float normal_x = 2 * (static_cast<float>(window_pos.x) - view_width / 2.0f) / view_width;
     float normal_y = -2 * (static_cast<float>(window_pos.y) - view_height / 2.0f) / view_height;
     return { normal_x, normal_y };
@@ -569,33 +575,45 @@ void DocumentView::goto_end() {
 }
 
 void DocumentView::goto_left_smart() {
+    if (!current_document || zoom_level <= 0.0f) return;
+    int cp = get_center_page_number();
+    if (cp < 0) return;
 
     float left_ratio, right_ratio;
     int normal_page_width;
-    float page_width = current_document->get_page_size_smart(true, get_center_page_number(), &left_ratio, &right_ratio, &normal_page_width);
+    float page_width = current_document->get_page_size_smart(true, cp, &left_ratio, &right_ratio, &normal_page_width);
     float view_left_offset = (page_width / 2 - view_width / zoom_level / 2);
 
     set_offset_x(view_left_offset);
 }
 
 void DocumentView::goto_left() {
-    float page_width = current_document->get_page_width(get_center_page_number());
+    if (!current_document || zoom_level <= 0.0f) return;
+    int cp = get_center_page_number();
+    if (cp < 0) return;
+    float page_width = current_document->get_page_width(cp);
     float view_left_offset = (page_width / 2 - view_width / zoom_level / 2);
     set_offset_x(view_left_offset);
 }
 
 void DocumentView::goto_right_smart() {
+    if (!current_document || zoom_level <= 0.0f) return;
+    int cp = get_center_page_number();
+    if (cp < 0) return;
 
     float left_ratio, right_ratio;
     int normal_page_width;
-    float page_width = current_document->get_page_size_smart(true, get_center_page_number(), &left_ratio, &right_ratio, &normal_page_width);
+    float page_width = current_document->get_page_size_smart(true, cp, &left_ratio, &right_ratio, &normal_page_width);
     float view_left_offset = -(page_width / 2 - view_width / zoom_level / 2);
 
     set_offset_x(view_left_offset);
 }
 
 void DocumentView::goto_right() {
-    float page_width = current_document->get_page_width(get_center_page_number());
+    if (!current_document || zoom_level <= 0.0f) return;
+    int cp = get_center_page_number();
+    if (cp < 0) return;
+    float page_width = current_document->get_page_width(cp);
     float view_left_offset = -(page_width / 2 - view_width / zoom_level / 2);
     set_offset_x(view_left_offset);
 }
@@ -652,6 +670,9 @@ float DocumentView::zoom_in_cursor(WindowPos mouse_pos, float zoom_factor) {
 
     float old_zoom_level = zoom_level;
     float new_zoom_level = set_zoom_level(zoom_level * zoom_factor, false);
+    if (old_zoom_level <= 0.0f || new_zoom_level <= 0.0f) {
+        return new_zoom_level;
+    }
     float actual_inc = new_zoom_level / old_zoom_level;
 
     fvec2 new_diff = diff / actual_inc;
@@ -788,7 +809,7 @@ void DocumentView::open_document(const std::wstring& doc_path,
     }
 
     set_document(document_manager->get_document(canonical_path));
-    if (!current_document->open(force_load_dimensions)) {
+    if (!current_document || !current_document->open(force_load_dimensions)) {
         set_document(nullptr);
     }
 
@@ -1053,7 +1074,7 @@ int DocumentView::get_current_chapter_index() {
 std::wstring DocumentView::get_current_chapter_name() {
     const std::vector<std::wstring>& chapter_names = current_document->get_flat_toc_names();
     int current_chapter_index = get_current_chapter_index();
-    if (current_chapter_index > 0) {
+    if (current_chapter_index >= 0 && static_cast<size_t>(current_chapter_index) < chapter_names.size()) {
         return chapter_names[current_chapter_index];
     }
     return L"";
@@ -1364,7 +1385,7 @@ std::vector<SmartViewCandidate> DocumentView::find_line_definitions() {
 
             AbsoluteRect line_rect = line_rects[line_index];
             float mid_y = (line_rect.y1 + line_rect.y0) / 2.0f;
-            line_rect.y0 = line_rect.y0 = mid_y;
+            line_rect.y0 = line_rect.y1 = mid_y;
 
             std::vector<PdfLink> pdf_links = current_document->get_links_in_page_rect(get_vertical_line_page(), line_rect);
             if (pdf_links.size() > 0) {
@@ -1998,18 +2019,28 @@ VirtualPos DocumentView::absolute_to_virtual_pos(const AbsoluteDocumentPos& absp
 }
 
 VirtualPos DocumentView::document_to_virtual_pos(DocumentPos docpos) {
+    if (!current_document) {
+        return { 0.0f, 0.0f };
+    }
     if (fast_coordinates()) {
         AbsoluteDocumentPos abspos = docpos.to_absolute(current_document);
         return { abspos.x, abspos.y };
     }
     else {
+        fill_cached_virtual_rects();
+        if (!current_document || docpos.page < 0 || static_cast<size_t>(docpos.page) >= cached_virtual_rects.size()) {
+            return { 0.0f, 0.0f };
+        }
         VirtualRect page_virtual_rect = cached_virtual_rects[docpos.page];
 
         VirtualPos pos = page_virtual_rect.top_left();
         if (SAME_WIDTH && same_width_mode_first_page_width.has_value()) {
-            float factor = static_cast<float>(same_width_mode_first_page_width.value()) / current_document->get_page_width(docpos.page);
-            docpos.x *= factor;
-            docpos.y *= factor;
+            float pw = current_document->get_page_width(docpos.page);
+            if (pw > 0.0f) {
+                float factor = static_cast<float>(same_width_mode_first_page_width.value()) / pw;
+                docpos.x *= factor;
+                docpos.y *= factor;
+            }
         }
         pos.x += docpos.x;
         pos.y += docpos.y;
@@ -2219,7 +2250,7 @@ float DocumentView::get_page_space_x() {
 }
 
 float DocumentView::get_page_space_y() {
-    return page_space_x;
+    return page_space_y;
 }
 
 bool DocumentView::fast_coordinates() {

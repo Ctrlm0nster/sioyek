@@ -77,7 +77,11 @@ std::wstring to_lower(const std::wstring& inp) {
 
 std::wstring get_path_extras_file_name(const std::wstring& path_) {
     Path path = Path(path_);
-    QString filename = QString::fromStdWString(path.filename().value());
+    std::optional<std::wstring> fname = path.filename();
+    if (!fname.has_value() || fname->empty()) {
+        return L"";
+    }
+    QString filename = QString::fromStdWString(fname.value());
     QString drawing_file_name = filename + ".sioyek.extras";
     std::wstring extras_file_path = path.file_parent().slash(drawing_file_name.toStdWString()).get_path();
     return extras_file_path;
@@ -265,10 +269,16 @@ void copy_to_clipboard(const std::wstring& text, bool selection) {
 }
 
 int get_f_key(std::wstring name) {
+    if (name.empty()) {
+        return 0;
+    }
     if (name[0] == '<') {
+        if (name.size() < 2) {
+            return 0;
+        }
         name = name.substr(1, name.size() - 2);
     }
-    if (name[0] != 'f') {
+    if (name.size() < 2 || name[0] != 'f') {
         return 0;
     }
     name = name.substr(1, name.size() - 1);
@@ -752,6 +762,17 @@ void get_flat_words_from_flat_chars(const std::vector<fz_stext_char*>& flat_char
             pending_word.push_back(flat_chars[i]);
         }
     }
+
+    if (!pending_word.empty()) {
+        flat_word_rects.push_back(create_word_rect(pending_word));
+        if (out_char_rects != nullptr) {
+            std::vector<PagelessDocumentRect> chars;
+            for (auto c : pending_word) {
+                chars.push_back(fz_rect_from_quad(c->quad));
+            }
+            out_char_rects->push_back(chars);
+        }
+    }
 }
 
 void get_word_rect_list_from_flat_chars(const std::vector<fz_stext_char*>& flat_chars,
@@ -790,6 +811,11 @@ void get_word_rect_list_from_flat_chars(const std::vector<fz_stext_char*>& flat_
         else {
             pending_word.push_back(flat_chars[i]);
         }
+    }
+
+    if (!pending_word.empty()) {
+        flat_word_rects.push_back(get_rects());
+        words.push_back(get_word());
     }
 }
 
@@ -854,6 +880,9 @@ int get_index_from_tag(std::string tag, bool reversed) {
 }
 
 fz_stext_line* find_closest_line_to_document_point(fz_stext_page* page, fz_point document_point, int* out_index){
+    if (!page) {
+        return nullptr;
+    }
     float min_distance = 10000000;
     fz_stext_line* result = nullptr;
     int index = 0;
@@ -862,8 +891,11 @@ fz_stext_line* find_closest_line_to_document_point(fz_stext_page* page, fz_point
             LL_ITER(line, block->u.t.first_line) {
                 index++;
                 if (fz_is_point_inside_rect(document_point, line->bbox)) {
-                    *out_index = index;
+                    if (out_index) *out_index = index;
                     return line;
+                }
+                if (!line->first_char) {
+                    continue;
                 }
                 float mid_y = (line->first_char->quad.ll.y + line->first_char->quad.ul.y) / 2;
                 float mid_x = (line->first_char->quad.ll.x + line->first_char->quad.lr.x) / 2;
@@ -1001,6 +1033,9 @@ bool is_consequtive(fz_rect rect1, fz_rect rect2) {
 }
 
 fz_rect bound_rects(const std::vector<fz_rect>& rects) {
+    if (rects.empty()) {
+        return fz_rect{ 0, 0, 0, 0 };
+    }
     // find the bounding box of some rects
 
     fz_rect res = rects[0];
@@ -1091,7 +1126,7 @@ void split_key_string(std::wstring haystack, const std::wstring& needle, std::ve
             std::wstring part = haystack.substr(0, loc);
             res.push_back(part);
         }
-        if ((loc < (haystack.size() - 1)) && (haystack.substr(needle.size(), needle.size()) == needle)) {
+        if ((haystack.size() >= static_cast<size_t>(skiplen) + needle.size()) && (haystack.substr(skiplen, needle.size()) == needle)) {
             // if needle is repeated, one of them is added as a token for example
             // <C-->
             // means [C, -]
@@ -1128,11 +1163,21 @@ void run_command(std::wstring command, QStringList parameters, bool wait) {
     //qparameters.append(QString::fromStdWString(parameters));
 
     if (wait) {
+        QProcess* process = new QProcess;
+        QObject::connect(process, &QProcess::errorOccurred, [process](QProcess::ProcessError error) {
+            auto msg = process->errorString().toStdWString();
+            show_error_message(msg);
+            });
+
+        QObject::connect(process, qOverload<int, QProcess::ExitStatus >(&QProcess::finished), [process](int exit_code, QProcess::ExitStatus stat) {
+            process->deleteLater();
+            });
+
         process->start(qcommand, qparameters);
         process->waitForFinished();
     }
     else {
-        process->startDetached(qcommand, qparameters);
+        QProcess::startDetached(qcommand, qparameters);
     }
 
 }
@@ -1234,10 +1279,13 @@ void get_text_from_flat_chars(const std::vector<fz_stext_char*>& flat_chars, std
 
 
 std::wstring find_first_regex_match(const std::wstring& haystack, const std::wstring& regex_string) {
-    std::wregex regex(regex_string);
-    std::wsmatch match;
-    if (std::regex_search(haystack, match, regex)) {
-        return match.str();
+    try {
+        std::wregex regex(regex_string);
+        std::wsmatch match;
+        if (std::regex_search(haystack, match, regex)) {
+            return match.str();
+        }
+    } catch (const std::regex_error&) {
     }
     return L"";
 }
@@ -1246,24 +1294,34 @@ std::vector<std::wstring> find_all_regex_matches(std::wstring haystack,
     const std::wstring& regex_string,
     std::vector<std::pair<int, int>>* match_ranges) {
 
-    std::wregex regex(regex_string);
-    std::wsmatch match;
     std::vector<std::wstring> res;
-    int skipped_length = 0;
+    try {
+        std::wregex regex(regex_string);
+        std::wsmatch match;
+        int skipped_length = 0;
 
-    while (std::regex_search(haystack, match, regex)) {
-        for (size_t i = 0; i < match.size(); i++) {
-            if (match[i].matched) {
-                res.push_back(match[i].str());
-                if (match_ranges) {
-                    int begin_index = match[i].first - haystack.begin();
-                    int match_length = match[i].length();
-                    match_ranges->push_back(std::make_pair(skipped_length + begin_index, skipped_length + begin_index + match_length-1));
+        while (std::regex_search(haystack, match, regex)) {
+            for (size_t i = 0; i < match.size(); i++) {
+                if (match[i].matched) {
+                    res.push_back(match[i].str());
+                    if (match_ranges) {
+                        int begin_index = match[i].first - haystack.begin();
+                        int match_length = match[i].length();
+                        match_ranges->push_back(std::make_pair(skipped_length + begin_index, skipped_length + begin_index + match_length - 1));
+                    }
                 }
             }
+            if (match.length() == 0) {
+                if (match.suffix().length() == 0) break;
+                skipped_length += match.prefix().length() + 1;
+                haystack = match.suffix().str().substr(1);
+            }
+            else {
+                skipped_length += match.prefix().length() + match.length();
+                haystack = match.suffix();
+            }
         }
-        skipped_length += match.prefix().length() + match.length();
-        haystack = match.suffix();
+    } catch (const std::regex_error&) {
     }
     return res;
 
@@ -1282,10 +1340,18 @@ void find_regex_matches_in_stext_page(const std::vector<fz_stext_char*>& flat_ch
 
     int offset = 0;
     while (std::regex_search(page_string, match, regex)) {
+        if (match.length() == 0) {
+            if (page_string.empty()) break;
+            page_string = page_string.substr(1);
+            offset += 1;
+            continue;
+        }
         int start_index = offset + match.position();
         int end_index = start_index + match.length() - 1;
-        match_ranges.push_back(std::make_pair(indices[start_index], indices[end_index]));
-        match_texts.push_back(match.str());
+        if (start_index >= 0 && static_cast<size_t>(end_index) < indices.size()) {
+            match_ranges.push_back(std::make_pair(indices[start_index], indices[end_index]));
+            match_texts.push_back(match.str());
+        }
 
         int old_length = page_string.size();
         page_string = match.suffix();
@@ -1768,12 +1834,18 @@ QStringList deserialize_string_array(const QByteArray& byte_array) {
     QStringList result;
     QDataStream stream(byte_array);
 
-    int size;
+    int size = 0;
     stream >> size;
+    if (stream.status() != QDataStream::Ok || size < 0) {
+        return result;
+    }
 
     for (int i = 0; i < size; i++) {
         QString string;
         stream >> string;
+        if (stream.status() != QDataStream::Ok) {
+            return {};
+        }
         result.append(string);
     }
 
@@ -1937,8 +2009,14 @@ std::wstring get_canonical_path(const std::wstring& path) {
 }
 
 std::wstring add_redundant_dot_to_path(const std::wstring& path) {
+    if (path.empty()) {
+        return path;
+    }
     std::vector<std::wstring> parts;
     split_path(path, parts);
+    if (parts.empty()) {
+        return path;
+    }
 
     std::wstring last = parts[parts.size() - 1];
     parts.erase(parts.begin() + parts.size() - 1);
@@ -1979,11 +2057,8 @@ float type_name_similarity_score(std::wstring name1, std::wstring name2) {
     name2 = to_lower(name2);
     size_t common_prefix_index = 0;
 
-    while (name1[common_prefix_index] == name2[common_prefix_index]) {
+    while ((common_prefix_index < name1.size()) && (common_prefix_index < name2.size()) && (name1[common_prefix_index] == name2[common_prefix_index])) {
         common_prefix_index++;
-        if ((common_prefix_index == name1.size()) || (common_prefix_index == name2.size())) {
-            return common_prefix_index;
-        }
     }
     return common_prefix_index;
 }
@@ -2093,7 +2168,7 @@ float get_color_component_from_hex(std::wstring hexcolor) {
 
 QString get_color_hexadecimal(float color) {
     QString hex_map[] = { "0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f" };
-    int val = static_cast<int>(color * 255);
+    int val = std::clamp(static_cast<int>(color * 255), 0, 255);
     int high = val / 16;
     int low = val % 16;
     return QString("%1%2").arg(hex_map[high], hex_map[low]);
@@ -2107,12 +2182,17 @@ QString get_color_qml_string(float r, float g, float b) {
 
 
 void hexademical_to_normalized_color(std::wstring color_string, float* color, int n_components) {
-    if (color_string[0] == '#') {
+    if (!color_string.empty() && color_string[0] == '#') {
         color_string = color_string.substr(1, color_string.size() - 1);
     }
 
     for (int i = 0; i < n_components; i++) {
-        *(color + i) = get_color_component_from_hex(color_string.substr(i * 2, 2));
+        if (static_cast<size_t>(i * 2 + 2) <= color_string.size()) {
+            *(color + i) = get_color_component_from_hex(color_string.substr(i * 2, 2));
+        }
+        else {
+            *(color + i) = 0.0f;
+        }
     }
 }
 
@@ -3290,18 +3370,23 @@ bool is_quote_reference(const std::wstring& text, int* begin_index, int* end_ind
 }
 
 std::wstring strip_garbage_from_paper_name(std::wstring paper_name) {
+    if (paper_name.empty()) {
+        return L"";
+    }
     std::vector<int> garbage_characters = { '.', ',', ':', '"', '\'', ' ', 8220, 8221 };
     int first_index = 0;
-    int last_index = paper_name.size()-1;
+    int last_index = static_cast<int>(paper_name.size()) - 1;
 
-    while (std::find(garbage_characters.begin(), garbage_characters.end(), paper_name[first_index]) != garbage_characters.end()) {
+    while (first_index <= last_index &&
+           std::find(garbage_characters.begin(), garbage_characters.end(), paper_name[first_index]) != garbage_characters.end()) {
         first_index++;
     }
 
-    while (std::find(garbage_characters.begin(), garbage_characters.end(), paper_name[last_index]) != garbage_characters.end()) {
+    while (last_index >= first_index &&
+           std::find(garbage_characters.begin(), garbage_characters.end(), paper_name[last_index]) != garbage_characters.end()) {
         last_index--;
     }
-    if (last_index > first_index) {
+    if (last_index >= first_index) {
         return paper_name.substr(first_index, last_index - first_index + 1);
     }
     return L"";
@@ -3557,29 +3642,38 @@ std::vector<SearchResult> search_text_with_index(const std::wstring& super_fast_
     std::vector<SearchResult> output;
     std::vector<SearchResult> before_results;
 
+    if (page_begin_indices.empty() || query.empty()) {
+        return output;
+    }
+
     if (min_page < 0) {
         min_page = 0;
     }
 
-    if (max_page > page_begin_indices.size() - 1) {
-        max_page = page_begin_indices.size() - 1;
+    int last_page = static_cast<int>(page_begin_indices.size()) - 1;
+    if (max_page > last_page) {
+        max_page = last_page;
+    }
+    if (min_page > max_page) {
+        return output;
     }
 
     int begin_index = page_begin_indices[min_page];
-    int end_index = max_page == page_begin_indices.size()-1? super_fast_search_index.size() : page_begin_indices[max_page+1];
+    int end_index = max_page == last_page ? static_cast<int>(super_fast_search_index.size()) : page_begin_indices[max_page + 1];
     bool is_before = true;
 
     auto pred = get_pred(case_sensitive, query);
     auto hash = get_hash(case_sensitive, query);
     auto searcher = std::boyer_moore_searcher(query.begin(), query.end(), hash, pred);
+    auto search_end = super_fast_search_index.begin() + end_index;
     auto it = std::search(
         super_fast_search_index.begin() + begin_index,
-        super_fast_search_index.begin() + end_index,
+        search_end,
         searcher);
 
     int match_page = min_page;
 
-    for (; it != super_fast_search_index.end(); it = std::search(it + 1, super_fast_search_index.end(), searcher)) {
+    for (; it != search_end; it = std::search(it + 1, search_end, searcher)) {
         int start_index = it - super_fast_search_index.begin();
         //std::deque<fz_rect> match_rects;
         //std::vector<fz_rect> compressed_match_rects;
@@ -3734,7 +3828,7 @@ std::vector<std::wstring> get_path_unique_prefix(const std::vector<std::wstring>
         std::sort(res_copy.begin(), res_copy.end());
         bool found_duplicate = false;
 
-        for (int i = 0; i < res_copy.size() - 1; i++) {
+        for (size_t i = 0; i + 1 < res_copy.size(); i++) {
             if (res_copy[i] == res_copy[i + 1]) found_duplicate = true;
         }
 

@@ -57,14 +57,15 @@ memoryKey(generateKeyHash(key, "_sharedMemKey"))
         server = new QLocalServer;
         server->setSocketOptions(QLocalServer::UserAccessOption);
         if (server->listen(key)) {
-            //qDebug() << "IPC server started.";
+            QObject::connect(server, &QLocalServer::newConnection,
+                this, &RunGuard::onNewConnection);
         }
         else {
             qCritical() << "Cannot start IPC server.";
+            delete server;
+            server = nullptr;
             QCoreApplication::exit();
         }
-        QObject::connect(server, &QLocalServer::newConnection,
-            this, &RunGuard::onNewConnection);
     }
     if (memory->isAttached()) memory->unlock();
 }
@@ -94,6 +95,9 @@ bool RunGuard::isSecondary()
 void RunGuard::onNewConnection()
 {
     QLocalSocket* socket = server->nextPendingConnection();
+    if (!socket) {
+        return;
+    }
     QObject::connect(socket, &QLocalSocket::disconnected, this,
         [this, socket]() {
             if (on_delete) {
