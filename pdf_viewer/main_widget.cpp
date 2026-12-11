@@ -1886,6 +1886,9 @@ void MainWidget::do_synctex_forward_search(const Path& pdf_file_path, const Path
     std::string pdf_file_string = pdf_file_path.get_path_utf8();
 
     synctex_scanner_p scanner = synctex_scanner_new_with_output_file(pdf_file_string.c_str(), nullptr, 1);
+    if (!scanner) {
+        return;
+    }
 
     int stat = synctex_display_query(scanner, latex_file_string.c_str(), line, column, 0);
     int target_page = -1;
@@ -4048,11 +4051,17 @@ void MainWidget::toggle_custom_color_mode() {
 
 void MainWidget::execute_command(std::wstring command, std::wstring text, bool wait) {
 
-    std::wstring file_path = main_document_view->get_document()->get_path();
+    std::wstring file_path;
+    std::wstring file_name;
+    if (main_document_view_has_document()) {
+        file_path = main_document_view->get_document()->get_path();
+        std::vector<std::wstring> path_parts;
+        split_path(file_path, path_parts);
+        if (!path_parts.empty()) {
+            file_name = path_parts.back();
+        }
+    }
     QString qfile_path = QString::fromStdWString(file_path);
-    std::vector<std::wstring> path_parts;
-    split_path(file_path, path_parts);
-    std::wstring file_name = path_parts.back();
     QString qfile_name = QString::fromStdWString(file_name);
 
     QString qtext = QString::fromStdWString(command);
@@ -4622,7 +4631,7 @@ void MainWidget::handle_link_click(const PdfLink& link) {
                 }
 
                 Document* linked_doc = document_manager->get_document(linked_file_path.get_path());
-                if (!linked_doc->doc) {
+                if (linked_doc && !linked_doc->doc) {
                     linked_doc->open();
                 }
 
@@ -4636,8 +4645,10 @@ void MainWidget::handle_link_click(const PdfLink& link) {
             }
             else {
                 std::string page_string = parts.at(1).toStdString();
-                page_string = page_string.substr(5, page_string.size() - 5);
-                page = QString::fromStdString(page_string).toInt() - 1;
+                if (page_string.size() > 5) {
+                    page_string = page_string.substr(5, page_string.size() - 5);
+                    page = QString::fromStdString(page_string).toInt() - 1;
+                }
             }
         }
         push_state();
@@ -5052,7 +5063,7 @@ void MainWidget::focus_rect(DocumentRect rect) {
 }
 
 void MainWidget::focus_text(int page, const std::wstring& text) {
-    if (page < 0 || page >= doc()->num_pages()) {
+    if (!doc() || page < 0 || page >= doc()->num_pages()) {
         return;
     }
 
@@ -5108,10 +5119,16 @@ void MainWidget::reload(bool flush) {
 
 std::wstring MainWidget::synctex_under_pos(WindowPos position) {
     std::wstring res = L"";
+    if (!main_document_view_has_document()) {
+        return res;
+    }
     auto [page, doc_x, doc_y] = main_document_view->window_to_document_pos(position);
     std::wstring docpath = main_document_view->get_document()->get_path();
     std::string docpath_utf8 = utf8_encode(docpath);
     synctex_scanner_p scanner = synctex_scanner_new_with_output_file(docpath_utf8.c_str(), nullptr, 1);
+    if (!scanner) {
+        return res;
+    }
 
     int stat = synctex_edit_query(scanner, page + 1, doc_x, doc_y);
 
@@ -5130,7 +5147,9 @@ std::wstring MainWidget::synctex_under_pos(WindowPos position) {
             if (inverse_search_command.size() > 0) {
                 QString command = QString::fromStdWString(inverse_search_command).arg(file_name, line_string.c_str(), column_string.c_str());
                 QStringList args = QProcess::splitCommand(command);
-                QProcess::startDetached(args[0], args.mid(1));
+                if (!args.isEmpty()) {
+                    QProcess::startDetached(args[0], args.mid(1));
+                }
             }
             else {
                 show_error_message(L"inverse_search_command is not set in prefs_user.config");
@@ -5307,7 +5326,7 @@ void MainWidget::toggle_scrollbar() {
     // toggle_scrollbar is in startup_commands. Strangely the culprit seems to be this line:
     // scroll_bar->show()
     // todo: figure out why this is the case and fix it
-    QTimer::singleShot(100, [&]() {
+    QTimer::singleShot(100, this, [this]() {
         if (scroll_bar->isVisible()) {
             scroll_bar->hide();
         }
@@ -10878,11 +10897,13 @@ QPoint MainWidget::cursor_pos() {
 
 
 void MainWidget::clear_current_page_drawings() {
+    if (!doc()) return;
     int page_number = get_current_page_number();
     doc()->delete_all_page_drawings(page_number);
 }
 
 void MainWidget::clear_current_document_drawings() {
+    if (!doc()) return;
     doc()->delete_all_drawings();
 }
 
@@ -11593,7 +11614,8 @@ void MainWidget::copy_text_to_clipboard(QString str) {
 }
 
 QString MainWidget::get_environment_variable(QString name) {
-    return QString::fromStdString(std::getenv(name.toStdString().c_str()));
+    const char* val = std::getenv(name.toStdString().c_str());
+    return val ? QString::fromStdString(val) : QString();
 }
 
 void MainWidget::repeat_last_command() {

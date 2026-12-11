@@ -979,7 +979,8 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
             }
         }
 
-        if (BACKGROUND_PIXEL_FIX || (document_view->is_two_page_mode() && (stencils_allowed))) {
+        const bool use_page_stencil = stencils_allowed && ((BACKGROUND_PIXEL_FIX && !in_overview) || document_view->is_two_page_mode());
+        if (use_page_stencil) {
             if (BACKGROUND_PIXEL_FIX) {
                 page_content.x1 -= 1.0f / zoom_level;
                 page_content.y1 -= 1.0f / zoom_level;
@@ -1081,7 +1082,7 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
         bufferData(Gpu::ArrayBuffer, sizeof(page_vertices), page_vertices, Gpu::DynamicDraw);
         drawArrays(Gpu::TriangleStrip, 0, 4);
         
-        if (document_view->is_two_page_mode() && (stencils_allowed)) {
+        if (use_page_stencil) {
             disable_stencil();
         }
 
@@ -1675,7 +1676,7 @@ void PdfViewWidget::my_render() {
             uniform1f(scene_resources.highlight_opacity_uniform_location, 1.0f);
             render_highlight_window(scene_resources.highlight_program, ruler_rect.value(), flags, RULER_UNDERLINE_PIXEL_WIDTH);
         }
-        if (underline) {
+        if (underline && ruler_rect.has_value()) {
             useProgram(scene_resources.highlight_program);
             uniform3fv(scene_resources.highlight_color_uniform_location, 1, RULER_MARKER_COLOR);
             uniform1f(scene_resources.highlight_opacity_uniform_location, 1.0f);
@@ -2077,9 +2078,9 @@ void PdfViewWidget::on_document_view_reset() {
 PdfViewWidget::~PdfViewWidget() {
     if (pdf_renderer) {
         pdf_renderer->cancel_speculative_requests();
+        // Qt can delete a closed window before main's final renderer join.
+        pdf_renderer->cancel_search(&search_results);
     }
-    // Qt can delete a closed window before main's final renderer join.
-    pdf_renderer->cancel_search(&search_results);
 }
 
 
@@ -2189,6 +2190,9 @@ void PdfViewWidget::set_overview_page(std::optional<OverviewState> overview) {
             target = overview.value().doc;
         }
 
+        if (!target) {
+            return;
+        }
         float offset = overview.value().absolute_offset_y;
         if (offset < 0) {
             overview.value().absolute_offset_y = 0;
@@ -2414,6 +2418,9 @@ DocumentPos PdfViewWidget::window_pos_to_overview_pos(NormalizedWindowPos window
     float window_height = static_cast<float>(size().height());
     int window_x = static_cast<int>((1.0f + window_pos.x) / 2 * window_width);
     int window_y = static_cast<int>((1.0f - window_pos.y) / 2 * window_height);
+    if (!target || !overview_page.has_value()) {
+        return { 0, 0.0f, 0.0f };
+    }
     DocumentPos docpos = target->absolute_to_page_pos_uncentered(
         { get_overview_page()->absolute_offset_x, get_overview_page()->absolute_offset_y});
 
@@ -2425,7 +2432,7 @@ DocumentPos PdfViewWidget::window_pos_to_overview_pos(NormalizedWindowPos window
     float relative_window_x = static_cast<float>(window_x - overview_h_mid) / zoom_level;
     float relative_window_y = static_cast<float>(window_y - overview_mid) / zoom_level;
 
-    int page_half_width = target->get_page_width(docpos.page);
+    float page_half_width = target->get_page_width(docpos.page) / 2.0f;
     float doc_offset_x = -docpos.x + relative_window_x + page_half_width;
     float doc_offset_y = docpos.y + relative_window_y;
     int doc_page = docpos.page;
@@ -3050,8 +3057,14 @@ void PdfViewWidget::compile_drawings(DocumentView* dv, const std::vector<Freehan
         float first_line_x = (drawing.points[1].pos.x - drawing.points[0].pos.x) * width();
         float first_line_y = (drawing.points[1].pos.y - drawing.points[0].pos.y) * height();
         float first_line_size = sqrt(first_line_x * first_line_x + first_line_y * first_line_y);
-        first_line_x = first_line_x / first_line_size;
-        first_line_y = first_line_y / first_line_size;
+        if (first_line_size > 1e-6f) {
+            first_line_x = first_line_x / first_line_size;
+            first_line_y = first_line_y / first_line_size;
+        }
+        else {
+            first_line_x = 1.0f;
+            first_line_y = 0.0f;
+        }
 
         float first_ortho_x = -first_line_y * thickness_x * drawing.points[0].thickness;
         float first_ortho_y = first_line_x * thickness_y * drawing.points[0].thickness;
@@ -3075,8 +3088,14 @@ void PdfViewWidget::compile_drawings(DocumentView* dv, const std::vector<Freehan
             float line_direction_x = (drawing.points[line_index + 1].pos.x - drawing.points[line_index].pos.x);
             float line_direction_y = (drawing.points[line_index + 1].pos.y - drawing.points[line_index].pos.y);
             float line_size = sqrt(line_direction_x * line_direction_x + line_direction_y * line_direction_y);
-            line_direction_x = line_direction_x / line_size;
-            line_direction_y = line_direction_y / line_size;
+            if (line_size > 1e-6f) {
+                line_direction_x = line_direction_x / line_size;
+                line_direction_y = line_direction_y / line_size;
+            }
+            else {
+                line_direction_x = prev_line_x;
+                line_direction_y = prev_line_y;
+            }
 
             float ortho_x1 = -line_direction_y * thickness_x * drawing.points[line_index].thickness;
             float ortho_y1 = line_direction_x * thickness_y * drawing.points[line_index].thickness;
@@ -3381,8 +3400,14 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
         float first_line_x = (window_positions[1].x - window_positions[0].x) * width();
         float first_line_y = (window_positions[1].y - window_positions[0].y) * height();
         float first_line_size = sqrt(first_line_x * first_line_x + first_line_y * first_line_y);
-        first_line_x = first_line_x / first_line_size;
-        first_line_y = first_line_y / first_line_size;
+        if (first_line_size > 1e-6f) {
+            first_line_x = first_line_x / first_line_size;
+            first_line_y = first_line_y / first_line_size;
+        }
+        else {
+            first_line_x = 1.0f;
+            first_line_y = 0.0f;
+        }
         float highlight_factor = highlighted ? 3.0f : 1.0f;
 
         float first_ortho_x = -first_line_y * thickness_x * drawing.points[0].thickness * highlight_factor;
@@ -3401,8 +3426,14 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
             float line_direction_x = (window_positions[line_index + 1].x - window_positions[line_index].x) * width();
             float line_direction_y = (window_positions[line_index + 1].y - window_positions[line_index].y) * height();
             float line_size = sqrt(line_direction_x * line_direction_x + line_direction_y * line_direction_y);
-            line_direction_x = line_direction_x / line_size;
-            line_direction_y = line_direction_y / line_size;
+            if (line_size > 1e-6f) {
+                line_direction_x = line_direction_x / line_size;
+                line_direction_y = line_direction_y / line_size;
+            }
+            else {
+                line_direction_x = prev_line_x;
+                line_direction_y = prev_line_y;
+            }
 
             float ortho_x1 = -line_direction_y * thickness_x * drawing.points[line_index].thickness * highlight_factor;
             float ortho_y1 = line_direction_x * thickness_y * drawing.points[line_index].thickness * highlight_factor;
@@ -3447,7 +3478,7 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
         bind_points(begin_point_coordinates);
         drawArrays(Gpu::TriangleFan, 0, begin_point_coordinates.size() / 2);
         bind_points(end_point_coordinates);
-        drawArrays(Gpu::TriangleFan, 1, end_point_coordinates.size() / 2);
+        drawArrays(Gpu::TriangleFan, 0, end_point_coordinates.size() / 2);
 
         //for (auto coords : all_point_coordinates) {
         //    bind_points(coords);

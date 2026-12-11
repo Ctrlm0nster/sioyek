@@ -66,8 +66,10 @@ int Document::get_mark_index(char symbol) {
 }
 
 CharacterIterator::CharacterIterator(fz_stext_page* page) {
-    block = page->first_block;
-    while (block != nullptr && (block->type == FZ_STEXT_BLOCK_IMAGE)) block = block->next;
+    block = page ? page->first_block : nullptr;
+    while (block != nullptr && ((block->type == FZ_STEXT_BLOCK_IMAGE) || (block->u.t.first_line == nullptr) || (block->u.t.first_line->first_char == nullptr))) {
+        block = block->next;
+    }
     if (block != nullptr) {
         line = block->u.t.first_line;
         chr = line->first_char;
@@ -85,27 +87,33 @@ CharacterIterator::CharacterIterator(fz_stext_block* b, fz_stext_line* l, fz_ste
 }
 
 CharacterIterator& CharacterIterator::operator++() {
-    if (chr->next != nullptr) {
+    if (chr && chr->next != nullptr) {
         chr = chr->next;
         return *this;
     }
-    if (line->next != nullptr) {
+    while (line && line->next != nullptr) {
         line = line->next;
-        chr = line->first_char;
-        return *this;
+        if (line->first_char != nullptr) {
+            chr = line->first_char;
+            return *this;
+        }
     }
-    if (block->next != nullptr) {
+    while (block && block->next != nullptr) {
         block = block->next;
         while (block != nullptr && (block->type == FZ_STEXT_BLOCK_IMAGE)) block = block->next;
         if (block == nullptr) {
             line = nullptr;
             chr = nullptr;
+            return *this;
         }
-        else {
-            line = block->u.t.first_line;
+        line = block->u.t.first_line;
+        while (line != nullptr && line->first_char == nullptr) {
+            line = line->next;
+        }
+        if (line != nullptr) {
             chr = line->first_char;
+            return *this;
         }
-        return *this;
     }
 
     block = nullptr;
@@ -216,10 +224,14 @@ int Document::add_incomplete_bookmark(BookMark incomplete_bookmark){
 }
 
 std::string Document::add_pending_bookmark(int index, const std::wstring& desc) {
+    if (index < 0 || static_cast<size_t>(index) >= bookmarks.size()) {
+        return {};
+    }
     BookMark& bookmark = bookmarks[index];
     bookmark.description = desc;
     bookmark.font_size = FREETEXT_BOOKMARK_FONT_SIZE;
     bookmark.update_creation_time();
+    std::string uuid = bookmark.uuid;
 
     if (!db_manager->insert_bookmark_freetext(get_checksum(), bookmark)) {
         undo_pending_bookmark(index);
@@ -227,7 +239,7 @@ std::string Document::add_pending_bookmark(int index, const std::wstring& desc) 
     else {
         is_annotations_dirty = true;
     }
-    return bookmark.uuid;
+    return uuid;
 }
 
 void Document::undo_pending_bookmark(int index) {
@@ -461,6 +473,7 @@ void Document::delete_bookmark(int index) {
 }
 
 void Document::delete_highlight_with_index(int index) {
+    if (index < 0 || static_cast<size_t>(index) >= highlights.size()) return;
     Highlight highlight_to_delete = highlights[index];
 
     db_manager->delete_highlight(highlight_to_delete.uuid);
@@ -469,6 +482,7 @@ void Document::delete_highlight_with_index(int index) {
 }
 
 void Document::delete_bookmark_with_index(int index) {
+    if (index < 0 || static_cast<size_t>(index) >= bookmarks.size()) return;
     BookMark bookmark_to_delete = bookmarks[index];
 
     db_manager->delete_bookmark(bookmark_to_delete.uuid);
@@ -477,9 +491,9 @@ void Document::delete_bookmark_with_index(int index) {
 }
 
 void Document::delete_highlight(Highlight hl) {
-    for (size_t i = (highlights.size() - 1); i >= 0; i--) {
+    for (size_t i = highlights.size(); i-- > 0;) {
         if (highlights[i] == hl) {
-            delete_highlight_with_index(i);
+            delete_highlight_with_index(static_cast<int>(i));
             return;
         }
     }
@@ -707,6 +721,12 @@ float Document::get_page_width_median() {
 float Document::get_page_size_smart(bool width, int page_index, float* left_ratio, float* right_ratio, int* normal_page_width) {
 
     fz_pixmap* pixmap = get_small_pixmap(page_index);
+    if (!pixmap || pixmap->w <= 0 || pixmap->h <= 0) {
+        if (left_ratio) *left_ratio = 0.0f;
+        if (right_ratio) *right_ratio = 1.0f;
+        if (normal_page_width) *normal_page_width = 0;
+        return 0.0f;
+    }
 
     // project the small pixmap into a histogram (the `width` parameter determines whether we do this
     // horizontally or vertically)
@@ -759,12 +779,14 @@ float Document::get_page_size_smart(bool width, int page_index, float* left_rati
     *left_ratio = static_cast<float>(start_index) / histogram.size();
     *right_ratio = static_cast<float>(end_index) / histogram.size();
 
-    float standard_size;
-    if (width) {
-        standard_size = page_widths[page_index];
-    }
-    else {
-        standard_size = page_heights[page_index];
+    float standard_size = 0.0f;
+    if (page_index >= 0) {
+        if (width && static_cast<size_t>(page_index) < page_widths.size()) {
+            standard_size = page_widths[page_index];
+        }
+        else if (!width && static_cast<size_t>(page_index) < page_heights.size()) {
+            standard_size = page_heights[page_index];
+        }
     }
 
     float ratio = static_cast<float>(end_index - start_index) / histogram.size();
@@ -3050,8 +3072,14 @@ AbsoluteRect Document::get_ith_next_line_from_absolute_y(int page, int line_inde
         }
 
         *out_page = page;
-        *out_index = line_index;
-        return line_rects[line_index];
+        if (line_index >= 0 && (size_t)line_index < line_rects.size()) {
+            *out_index = line_index;
+            return line_rects[line_index];
+        }
+        AbsoluteRect page_absrect = get_page_absolute_rect(page);
+        page_absrect.y1 = page_absrect.y0;
+        *out_index = 0;
+        return page_absrect;
     }
 }
 
@@ -3122,13 +3150,15 @@ const std::vector<AbsoluteRect>& Document::get_page_lines(
             get_line_begins_and_ends_from_histogram(hist, line_locations_begins, line_locations);
 
             std::vector<AbsoluteRect> line_rects;
-            for (size_t i = 0; i < line_locations_begins.size(); i++) {
-                AbsoluteRect line_rect;
-                line_rect.x0 = 0 - page_widths[page] / 2;
-                line_rect.x1 = static_cast<float>(pixmap->w) / SMALL_PIXMAP_SCALE - page_widths[page] / 2;
-                line_rect.y0 = document_to_absolute_y(page, static_cast<float>(line_locations_begins[i]) / SMALL_PIXMAP_SCALE);
-                line_rect.y1 = document_to_absolute_y(page, static_cast<float>(line_locations[i]) / SMALL_PIXMAP_SCALE);
-                line_rects.push_back(line_rect);
+            if (page >= 0 && static_cast<size_t>(page) < page_widths.size()) {
+                for (size_t i = 0; i < line_locations_begins.size(); i++) {
+                    AbsoluteRect line_rect;
+                    line_rect.x0 = 0 - page_widths[page] / 2;
+                    line_rect.x1 = static_cast<float>(pixmap->w) / SMALL_PIXMAP_SCALE - page_widths[page] / 2;
+                    line_rect.y0 = document_to_absolute_y(page, static_cast<float>(line_locations_begins[i]) / SMALL_PIXMAP_SCALE);
+                    line_rect.y1 = document_to_absolute_y(page, static_cast<float>(line_locations[i]) / SMALL_PIXMAP_SCALE);
+                    line_rects.push_back(line_rect);
+                }
             }
             cached_page_line_rects[page] = line_rects;
         }
@@ -3523,7 +3553,8 @@ std::vector<SelectedObjectIndex> Document::get_page_intersecting_drawing_indices
     std::vector<FreehandDrawing>& page_drawings = page_freehand_drawings[page];
 
     for (int i = 0; i < page_drawings.size(); i++) {
-        if (!mask[page_drawings[i].type - 'a']) {
+        char t = page_drawings[i].type;
+        if (t < 'a' || t > 'z' || !mask[t - 'a']) {
             continue;
         }
         for (auto point : page_drawings[i].points) {
@@ -3784,7 +3815,8 @@ void Document::load_drawings() {
                 QJsonArray y_array = drawing_object["point_ys"].toArray();
                 QJsonArray t_array = drawing_object["point_thicknesses"].toArray();
 
-                for (int i = 0; i < x_array.size(); i++) {
+                int count = std::min({x_array.size(), y_array.size(), t_array.size()});
+                for (int i = 0; i < count; i++) {
                     FreehandDrawingPoint point;
                     point.pos.x = x_array.at(i).toDouble();
                     point.pos.y = y_array.at(i).toDouble();
@@ -3926,6 +3958,7 @@ void Document::update_highlight_type(const std::string& uuid, char new_type) {
 }
 
 void Document::update_highlight_type(int index, char new_type) {
+    if (index < 0 || static_cast<size_t>(index) >= highlights.size()) return;
     update_highlight_type(highlights[index].uuid, new_type);
     highlights[index].type = new_type;
     highlights[index].update_modification_time();
@@ -4358,14 +4391,14 @@ int Document::find_reference_page_with_reference_text(std::wstring ref) {
             filtered_indices.push_back(index);
         }
     }
-    if (filtered_indices.size() > 0) {
+    if (filtered_indices.size() > 0 && !super_fast_page_begin_indices.empty()) {
 
-        int res_page = 0;
-        while ((res_page < super_fast_page_begin_indices.size() - 1) && super_fast_page_begin_indices[res_page + 1] < filtered_indices.back()) {
+        size_t res_page = 0;
+        while ((res_page + 1 < super_fast_page_begin_indices.size()) && super_fast_page_begin_indices[res_page + 1] < filtered_indices.back()) {
             res_page++;
         }
 
-        return res_page;
+        return static_cast<int>(res_page);
     }
     return -1;
 
@@ -4384,7 +4417,7 @@ QJsonArray Document::get_portals_json() {
 }
 
 QJsonArray Document::get_marks_json() {
-    return export_array(portals, get_checksum());
+    return export_array(marks, get_checksum());
 }
 
 int DocumentManager::get_tab_index(const std::wstring& path) {
@@ -4620,6 +4653,9 @@ void Document::fill_search_result(SearchResult* result) {
 }
 
 int Document::get_page_offset_into_super_fast_index(int from){
+    if (from < 0 || static_cast<size_t>(from) >= super_fast_page_begin_indices.size()) {
+        return 0;
+    }
     return super_fast_page_begin_indices[from];
 }
 
@@ -4631,11 +4667,14 @@ QString Document::get_rest_of_document_pages_text(int from) {
 }
 
 int Document::get_page_from_character_offset(int offset){
-    int res = 0;
-    while ((res < super_fast_page_begin_indices.size() - 1) && (super_fast_page_begin_indices[res + 1] < offset)){
+    if (super_fast_page_begin_indices.empty()) {
+        return 0;
+    }
+    size_t res = 0;
+    while ((res + 1 < super_fast_page_begin_indices.size()) && (super_fast_page_begin_indices[res + 1] < offset)){
         res++;
     }
-    return res;
+    return static_cast<int>(res);
 }
 
 bool Document::load_extras() {
