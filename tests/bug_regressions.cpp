@@ -594,6 +594,21 @@ static void test_batch5_bugs() {
         CHECK(lines.empty(), "get_page_lines on unopened doc must return empty safely");
     }
 
+    // 3. to_lower must preserve non-ASCII wide characters instead of truncating via char.
+    std::wstring non_ascii = L"ABC\u00e9";
+    CHECK(to_lower(non_ascii) == L"abc\u00e9", "to_lower must preserve non-ASCII wide characters");
+
+    // 4. ui_background_color must point to UI_BACKGROUND_COLOR, not STATUS_BAR_COLOR.
+    extern float UI_BACKGROUND_COLOR[3];
+    ConfigManager cm(Path(L""), Path(L""), {});
+    Config* ui_bg = cm.get_mut_config_with_name(L"ui_background_color");
+    CHECK(ui_bg != nullptr && ui_bg->value == UI_BACKGROUND_COLOR,
+          "ui_background_color must point to UI_BACKGROUND_COLOR");
+
+    // 5. open_document_with_file_name on missing file must return nullptr instead of aborting.
+    fz_document* missing_doc = open_document_with_file_name(ctx, L"/nonexistent/path/to/missing.pdf");
+    CHECK(missing_doc == nullptr, "open_document_with_file_name on missing file must return nullptr");
+
     fz_drop_context(ctx);
 }
 
