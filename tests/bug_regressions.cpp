@@ -238,10 +238,11 @@ static void test_document_bugs() {
 
     fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
     CHECK(ctx != nullptr, "fz_new_context should succeed");
-    CachedChecksummer checksummer({});
-    DocumentManager dm(ctx, &db, &checksummer);
-    Document* doc = dm.get_document(L"nonexistent_test_doc.pdf");
-    CHECK(doc != nullptr, "DocumentManager::get_document should return a Document");
+    {
+        CachedChecksummer checksummer({});
+        DocumentManager dm(ctx, &db, &checksummer);
+        Document* doc = dm.get_document(L"nonexistent_test_doc.pdf");
+        CHECK(doc != nullptr, "DocumentManager::get_document should return a Document");
 
     // 1. delete_highlight on empty highlights must not crash/underflow.
     Highlight dummy_hl;
@@ -277,8 +278,9 @@ static void test_document_bugs() {
     doc->delete_highlight_with_index(-1);
     doc->delete_bookmark_with_index(-1);
     doc->update_highlight_type(-1, 'b');
-    int out_idx = -1, out_page = -1;
-    (void)doc->get_ith_next_line_from_absolute_y(0, 0, 1, true, &out_idx, &out_page);
+        int out_idx = -1, out_page = -1;
+        (void)doc->get_ith_next_line_from_absolute_y(0, 0, 1, true, &out_idx, &out_page);
+    }
 
     fz_drop_context(ctx);
 }
@@ -288,9 +290,10 @@ static void test_document_view_bugs() {
     DatabaseManager db;
     db.open(tmp.filePath("l.db").toStdWString(), tmp.filePath("g.db").toStdWString());
     fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
-    CachedChecksummer checksummer({});
-    DocumentManager dm(ctx, &db, &checksummer);
-    DocumentView view(&db, &dm, &checksummer);
+    {
+        CachedChecksummer checksummer({});
+        DocumentManager dm(ctx, &db, &checksummer);
+        DocumentView view(&db, &dm, &checksummer);
 
     // 1. get_page_space_y must return page_space_y (distinct from page_space_x).
     view.set_page_space_x(11.0f);
@@ -314,8 +317,9 @@ static void test_document_view_bugs() {
 
     // 4. document_to_virtual_pos with empty cached_virtual_rects / invalid page must not crash OOB.
     VirtualPos vpos = view.document_to_virtual_pos(DocumentPos{-1, 0.0f, 0.0f});
-    CHECK(std::isfinite(vpos.x) && std::isfinite(vpos.y),
-          "document_to_virtual_pos with invalid page must not crash");
+        CHECK(std::isfinite(vpos.x) && std::isfinite(vpos.y),
+              "document_to_virtual_pos with invalid page must not crash");
+    }
 
     fz_drop_context(ctx);
 }
@@ -438,10 +442,11 @@ static void test_batch3_bugs() {
     db.ensure_database_compatibility(l_path, g_path);
 
     fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
-    CachedChecksummer cs({});
-    DocumentManager dm(ctx, &db, &cs);
+    {
+        CachedChecksummer cs({});
+        DocumentManager dm(ctx, &db, &cs);
 
-    // 1. Document::get_page_intersecting_drawing_indices with out-of-range drawing type must not read mask OOB.
+        // 1. Document::get_page_intersecting_drawing_indices with out-of-range drawing type must not read mask OOB.
     Document* doc = dm.get_document(L"nonexistent_batch3.pdf");
     FreehandDrawing bad_type_drawing;
     bad_type_drawing.type = '!'; // outside 'a'..'z'
@@ -507,8 +512,9 @@ static void test_batch3_bugs() {
     ConfigManager cm(Path(L""), Path(L""), {});
     std::vector<std::string> changed;
     cm.deserialize_file(&changed, bad_cfg.toStdWString(), true);
-    CHECK(ADDITIONAL_COMMANDS.find(L"_no_space_cmd_test") == ADDITIONAL_COMMANDS.end(),
-          "new_command without value must not register a self-referential command");
+        CHECK(ADDITIONAL_COMMANDS.find(L"_no_space_cmd_test") == ADDITIONAL_COMMANDS.end(),
+              "new_command without value must not register a self-referential command");
+    }
 
     fz_drop_context(ctx);
 }
@@ -579,12 +585,14 @@ static void test_batch5_bugs() {
     CHECK(db.open(l_path, g_path), "DB open for batch 5");
     db.ensure_database_compatibility(l_path, g_path);
     fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
-    CachedChecksummer cs({});
-    DocumentManager dm(ctx, &db, &cs);
-    Document* doc = dm.get_document(L"nonexistent_batch5.pdf");
-    std::vector<std::wstring> line_texts;
-    auto lines = doc->get_page_lines(0, &line_texts);
-    CHECK(lines.empty(), "get_page_lines on unopened doc must return empty safely");
+    {
+        CachedChecksummer cs({});
+        DocumentManager dm(ctx, &db, &cs);
+        Document* doc = dm.get_document(L"nonexistent_batch5.pdf");
+        std::vector<std::wstring> line_texts;
+        auto lines = doc->get_page_lines(0, &line_texts);
+        CHECK(lines.empty(), "get_page_lines on unopened doc must return empty safely");
+    }
 
     fz_drop_context(ctx);
 }
