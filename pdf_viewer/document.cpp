@@ -952,13 +952,15 @@ fz_link* Document::get_page_links(int page_number) {
     }
 
     fz_link* res = nullptr;
+    fz_page* page = nullptr;
     fz_try(context) {
-        fz_page* page = fz_load_page(context, doc, page_number);
+        page = fz_load_page(context, doc, page_number);
         res = fz_load_links(context, page);
         cached_page_links[page_number] = res;
+    }
+    fz_always(context) {
         fz_drop_page(context, page);
     }
-
     fz_catch(context) {
         LOG(std::cerr << "Error: Could not load links" << std::endl);
         res = nullptr;
@@ -1843,7 +1845,14 @@ fz_pixmap* Document::get_small_pixmap(int page) {
 
     //fz_matrix ctm = fz_scale(0.5f, 0.5f);
     fz_matrix ctm = fz_scale(SMALL_PIXMAP_SCALE, SMALL_PIXMAP_SCALE);
-    fz_pixmap* res = fz_new_pixmap_from_page_number(context, doc, page, ctm, fz_device_rgb(context), 0);
+    fz_pixmap* res = nullptr;
+    fz_try(context) {
+        res = fz_new_pixmap_from_page_number(context, doc, page, ctm, fz_device_rgb(context), 0);
+    }
+    fz_catch(context) {
+        res = nullptr;
+    }
+    if (!res) return nullptr;
     cached_small_pixmaps.push_back(std::make_pair(page, res));
     unsigned int SMALL_PIXMAP_CACHE_SIZE = 5;
 
@@ -2131,9 +2140,21 @@ void Document::get_text_selection(fz_context* ctx, AbsoluteDocumentPos selection
 }
 
 void Document::get_pdf_annotations(std::vector<BookMark>& pdf_bookmarks, std::vector<Highlight>& pdf_highlights, std::vector<FreehandDrawing>& pdf_drawings) {
+    if (!doc) return;
     for (int p = 0; p < num_pages(); p++) {
-        fz_page* page = fz_load_page(context, doc, p);
-        pdf_page* pdf_page = pdf_page_from_fz_page(context, page);
+        fz_page* page = nullptr;
+        pdf_page* pdf_page = nullptr;
+        fz_try(context) {
+            page = fz_load_page(context, doc, p);
+            pdf_page = pdf_page_from_fz_page(context, page);
+        }
+        fz_catch(context) {
+            pdf_page = nullptr;
+        }
+        if (!pdf_page) {
+            if (page) fz_drop_page(context, page);
+            continue;
+        }
 
         pdf_annot* annot = pdf_first_annot(context, pdf_page);
         while (annot) {
@@ -2504,6 +2525,11 @@ void Document::embed_annotations(std::wstring new_file_path) {
     }
 
     pdf_document* pdf_doc = pdf_specifics(context, doc);
+    if (!pdf_doc) {
+        fz_drop_output(context, output_file);
+        show_error_message(L"Annotation embedding is only supported for PDF documents.");
+        return;
+    }
     std::vector<Highlight> pdf_highlights;
     std::vector<BookMark> pdf_bookmarks;
     std::vector<FreehandDrawing> pdf_drawings;
@@ -2515,6 +2541,7 @@ void Document::embed_annotations(std::wstring new_file_path) {
 
     for (auto highlight : doc_highlights) {
         int page_number = get_offset_page_number(highlight.selection_begin.y);
+        if (page_number < 0 || page_number >= num_pages()) continue;
 
         std::deque<AbsoluteRect> selected_characters;
         std::vector<AbsoluteRect> merged_characters;
@@ -2529,9 +2556,11 @@ void Document::embed_annotations(std::wstring new_file_path) {
         }
         //absolute_to_page_pos
         std::vector<fz_quad> selected_character_quads = quads_from_rects(selected_characters_page_rects);
+        if (selected_character_quads.empty()) continue;
 
         fz_page* page = load_cached_page(page_number);
-        pdf_page* pdf_page = pdf_page_from_fz_page(context, page);
+        pdf_page* pdf_page = page ? pdf_page_from_fz_page(context, page) : nullptr;
+        if (!pdf_page) continue;
         pdf_annot* highlight_annot;
         if (highlight.type == '_') {
             highlight_annot = pdf_create_annot(context, pdf_page, PDF_ANNOT_STRIKE_OUT);
@@ -2570,9 +2599,11 @@ void Document::embed_annotations(std::wstring new_file_path) {
 
     for (auto bookmark : doc_bookmarks) {
         auto [page_number, doc_x, doc_y] = absolute_to_page_pos({ 0, bookmark.get_y_offset()});
+        if (page_number < 0 || page_number >= num_pages()) continue;
 
         fz_page* page = load_cached_page(page_number);
-        pdf_page* pdf_page = pdf_page_from_fz_page(context, page);
+        pdf_page* pdf_page = page ? pdf_page_from_fz_page(context, page) : nullptr;
+        if (!pdf_page) continue;
         pdf_annot* bookmark_annot;
         if (bookmark.is_freetext() && (!bookmark.is_box())) {
             bookmark_annot = pdf_create_annot(context, pdf_page, PDF_ANNOT_FREE_TEXT);
@@ -2627,10 +2658,12 @@ void Document::embed_annotations(std::wstring new_file_path) {
     }
 
     for (auto [page_number, drawings] : page_freehand_drawings) {
+        if (page_number < 0 || page_number >= num_pages()) continue;
         for (auto drawing : drawings) {
+            if (drawing.points.empty()) continue;
             fz_page* page = load_cached_page(page_number);
-            pdf_page* pdf_page = pdf_page_from_fz_page(context, page);
-            pdf_annot* drawing_annot = pdf_create_annot(context, pdf_page, PDF_ANNOT_INK);
+            pdf_page* pdf_page = page ? pdf_page_from_fz_page(context, page) : nullptr;
+            if (!pdf_page) continue;
             std::vector<fz_point> points;
 
             for (auto point : drawing.points) {
@@ -2639,7 +2672,9 @@ void Document::embed_annotations(std::wstring new_file_path) {
                     points.push_back(fz_point{ docpos.x, docpos.y });
                 }
             }
+            if (points.empty()) continue;
 
+            pdf_annot* drawing_annot = pdf_create_annot(context, pdf_page, PDF_ANNOT_INK);
             int count[1] = { static_cast<int>(points.size()) };
             pdf_set_annot_border(context, drawing_annot, drawing.points[0].thickness);
             pdf_set_annot_ink_list(context, drawing_annot, 1, count, &points[0]);
@@ -2647,12 +2682,18 @@ void Document::embed_annotations(std::wstring new_file_path) {
                 pdf_set_annot_color(context, drawing_annot, 3, &HIGHLIGHT_COLORS[3 * (drawing.type - 'a')]);
             }
             pdf_update_annot(context, drawing_annot);
+            created_annotations.push_back(std::make_pair(pdf_page, drawing_annot));
         }
     }
 
 
     pdf_write_options pwo{};
-    pdf_write_document(context, pdf_doc, output_file, &pwo);
+    fz_try(context) {
+        pdf_write_document(context, pdf_doc, output_file, &pwo);
+    }
+    fz_catch(context) {
+        show_error_message(L"Failed to write embedded annotations to output file.");
+    }
     fz_close_output(context, output_file);
     fz_drop_output(context, output_file);
 
@@ -3336,6 +3377,9 @@ int Document::reflow(int page) {
 }
 
 std::vector<std::wstring> Document::get_page_bib_candidates(int page_number, std::vector<PagelessDocumentRect>* out_rects) {
+    if (page_number < 0 || static_cast<size_t>(page_number) >= page_widths.size() || static_cast<size_t>(page_number) >= page_heights.size()) {
+        return {};
+    }
     fz_stext_page* stext_page = get_stext_with_page_number(page_number);
     std::vector<DocumentCharacter> flat_chars;
 
@@ -3383,7 +3427,7 @@ std::vector<std::wstring> Document::get_page_bib_candidates(int page_number, std
                 if (next_index == flat_chars.size()) {
                     indented_end_indices.push_back(dot_index);
                 }
-                else {
+                else if (flat_chars[dot_index].stext_line && flat_chars[dot_index].stext_line->first_char) {
                     PagelessDocumentRect dot_line_begin_rect = rect_from_quad(flat_chars[dot_index].stext_line->first_char->quad);
                     PagelessDocumentRect next_line_rect = flat_chars[next_index].rect;
                     float next_x = next_line_rect.center().x;
@@ -4489,8 +4533,8 @@ std::wstring Document::detect_paper_name(fz_context* context, fz_document* doc) 
                 //if (QString::fromStdWString(block_text).startsWith("arXiv")) continue;
                 if (is_block_vertical(block)) continue;
 
-                float average_area = cum_block_char_volumes / num_chars_in_block;
                 if (num_chars_in_block > 10) {
+                    float average_area = cum_block_char_volumes / num_chars_in_block;
                     if (average_area > max_block_area) {
                         max_block_area = average_area;
                         max_block = block;
@@ -4637,7 +4681,7 @@ void Document::fill_search_result(SearchResult* result) {
     int page = result->page;
     CachedPageIndex& page_index = get_page_index(page);
 
-    int begin_index = result->begin_index_in_page;
+    int begin_index = std::max(0, result->begin_index_in_page);
     int end_index = result->end_index_in_page;
 
     std::deque<fz_rect> raw_rects;

@@ -69,8 +69,14 @@ extern QString global_font_family;
 
 std::wstring to_lower(const std::wstring& inp) {
     std::wstring res;
-    for (char c : inp) {
-        res.push_back(::tolower(c));
+    res.reserve(inp.size());
+    for (wchar_t c : inp) {
+        if (c >= L'A' && c <= L'Z') {
+            res.push_back(c + (L'a' - L'A'));
+        }
+        else {
+            res.push_back(static_cast<wchar_t>(std::towlower(static_cast<wint_t>(c))));
+        }
     }
     return res;
 }
@@ -1810,7 +1816,7 @@ bool is_string_numeric_float(const std::wstring& str) {
                 dot_count++;
                 if (dot_count >= 2) return false;
             }
-            else if (!std::isdigit(str[i])) {
+            else if (str[i] < L'0' || str[i] > L'9') {
                 return false;
             }
         }
@@ -2680,17 +2686,23 @@ fz_document* open_document_with_file_name(fz_context* context, std::wstring file
     float epub_width, epub_height;
     get_path_epub_size(file_name, &epub_width, &epub_height);
 
-    fz_document* doc = fz_open_document(context, utf8_encode(file_name).c_str());
-    if (fz_is_document_reflowable(context, doc)) {
+    fz_document* doc = nullptr;
+    fz_try(context) {
+        doc = fz_open_document(context, utf8_encode(file_name).c_str());
+        if (doc && fz_is_document_reflowable(context, doc)) {
+            if (EPUB_CSS.size() > 0) {
+                std::string css = utf8_encode(EPUB_CSS);
+                fz_set_user_css(context, css.c_str());
+            }
 
-        if (EPUB_CSS.size() > 0) {
-            std::string css = utf8_encode(EPUB_CSS);
-            fz_set_user_css(context, css.c_str());
+            fz_layout_document(context, doc, epub_width, epub_height, EPUB_FONT_SIZE);
         }
-
-        fz_layout_document(context, doc, epub_width, epub_height, EPUB_FONT_SIZE);
-
-        //int a = 2;
+    }
+    fz_catch(context) {
+        if (doc) {
+            fz_drop_document(context, doc);
+            doc = nullptr;
+        }
     }
     return doc;
 }

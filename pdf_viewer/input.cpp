@@ -6456,11 +6456,9 @@ public:
     }
 
     std::optional<QString> get_file_path_requirement_root_dir() {
+        if (!widget || !widget->doc()) return {};
         QFileInfo file_info(QString::fromStdWString(widget->doc()->get_path()));
-        QString full_path = file_info.absolutePath();
-        QString file_path = file_info.fileName();
-        QString parent_path = full_path.mid(full_path.size() - file_path.size());
-        return parent_path;
+        return file_info.absolutePath();
     }
 
     std::optional<Requirement> next_requirement(MainWidget* widget) {
@@ -6473,7 +6471,7 @@ public:
 
     void perform() {
         //std::wstring embedded_pdf_file_name = select_new_pdf_file_name();
-        if (file_path->size() > 0) {
+        if (file_path.has_value() && file_path->size() > 0 && widget && widget->main_document_view && widget->main_document_view->get_document()) {
             widget->main_document_view->get_document()->embed_annotations(file_path.value());
         }
     }
@@ -6492,11 +6490,9 @@ public:
     }
 
     std::optional<QString> get_file_path_requirement_root_dir() {
+        if (!widget || !widget->doc()) return {};
         QFileInfo file_info(QString::fromStdWString(widget->doc()->get_path()));
-        QString full_path = file_info.absolutePath();
-        QString file_path = file_info.fileName();
-        QString parent_path = full_path.mid(full_path.size() - file_path.size());
-        return parent_path;
+        return file_info.absolutePath();
     }
 
     std::optional<Requirement> next_requirement(MainWidget* widget) {
@@ -6508,7 +6504,7 @@ public:
     }
 
     void perform() {
-        if (file_path->size() > 0) {
+        if (file_path.has_value() && file_path->size() > 0 && widget && widget->main_document_view && widget->main_document_view->get_document()) {
             widget->main_document_view->get_document()->embed_generated_toc(file_path.value());
         }
     }
@@ -6846,6 +6842,7 @@ public:
 	void perform() {
         //widget->config_manager->deserialize_config(config_name, text.value());
         auto conf = widget->config_manager->get_mut_config_with_name(utf8_decode(config_name));
+        if (!conf) return;
         *(bool*)conf->value = !*(bool*)conf->value;
         widget->on_config_changed(config_name);
 	}
@@ -6862,6 +6859,7 @@ public:
 
 	void perform() {
         auto conf = widget->config_manager->get_mut_config_with_name(utf8_decode(config_name));
+        if (!conf) return;
         conf->is_auto = true;
         widget->save_auto_config();
 	}
@@ -6879,6 +6877,7 @@ public:
 
 	void perform() {
         auto conf = widget->config_manager->get_mut_config_with_name(utf8_decode(config_name));
+        if (!conf) return;
         conf->is_auto = false;
         widget->save_auto_config();
 	}
@@ -6913,6 +6912,7 @@ public:
 
     std::wstring get_text_default_value() {
         Config* config = config_manager->get_mut_config_with_name(utf8_decode(config_name));
+        if (!config) return L"";
         std::wstringstream config_stream;
         config->serialize(config->value, config_stream);
         std::wstring default_value = config_stream.str();

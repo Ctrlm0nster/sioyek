@@ -1027,11 +1027,18 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
 
             float w = full_page_rect.x1 - full_page_rect.x0;
             float h = full_page_rect.y1 - full_page_rect.y0;
+            float full_iw = static_cast<float>(full_page_irect.x1 - full_page_irect.x0);
+            float full_ih = static_cast<float>(full_page_irect.y1 - full_page_irect.y0);
 
-            page_rect.x0 = static_cast<float>(page_irect.x0) / static_cast<float>(full_page_irect.x1 - full_page_irect.x0) * w;
-            page_rect.x1 = static_cast<float>(page_irect.x1) / static_cast<float>(full_page_irect.x1 - full_page_irect.x0) * w;
-            page_rect.y0 = static_cast<float>(page_irect.y0) / static_cast<float>(full_page_irect.y1 - full_page_irect.y0) * h;
-            page_rect.y1 = static_cast<float>(page_irect.y1) / static_cast<float>(full_page_irect.y1 - full_page_irect.y0) * h;
+            if (full_iw > 0.0f && full_ih > 0.0f) {
+                page_rect.x0 = static_cast<float>(page_irect.x0) / full_iw * w;
+                page_rect.x1 = static_cast<float>(page_irect.x1) / full_iw * w;
+                page_rect.y0 = static_cast<float>(page_irect.y0) / full_ih * h;
+                page_rect.y1 = static_cast<float>(page_irect.y1) / full_ih * h;
+            }
+            else {
+                page_rect = full_page_rect;
+            }
         }
         else {
 
@@ -3562,7 +3569,7 @@ std::vector<std::pair<QRect, QString>> PdfViewWidget::get_hint_rect_and_texts() 
 
     std::vector<UIRectDescriptor> rect_descriptors;
 
-    if (screen()->orientation() == Qt::PortraitOrientation) {
+    if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
         rect_descriptors = {
             UIRectDescriptor {&PORTRAIT_BACK_UI_RECT, &BACK_RECT_TAP_COMMAND, &BACK_RECT_HOLD_COMMAND, "back"},
             UIRectDescriptor {&PORTRAIT_FORWARD_UI_RECT, &FORWARD_RECT_TAP_COMMAND, &FORWARD_RECT_HOLD_COMMAND, "forward"},

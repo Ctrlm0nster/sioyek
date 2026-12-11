@@ -284,6 +284,10 @@ MainWidget* handle_args(const QStringList& arguments, QLocalSocket* origin=nullp
         return nullptr;
     }
 
+    if (windows.empty()) {
+        return nullptr;
+    }
+
     std::wstring pdf_file_name = L"";
 
     if (parser->positionalArguments().size() > 0) {
@@ -663,10 +667,11 @@ int main(int argc, char* args[]) {
     main_widget->open_tabs(get_last_opened_file_name());
 
     guard.on_delete = std::move([&](QLocalSocket* deleted_socket) {
-        if (windows.size() > 0) {
-            windows[0]->on_socket_deleted(deleted_socket);
+        for (MainWidget* w : windows) {
+            if (w) {
+                w->on_socket_deleted(deleted_socket);
+            }
         }
-        //main_widget->on_socket_deleted(deleted_socket);
         });
 
     if (DEFAULT_DARK_MODE && !USE_SYSTEM_THEME) {

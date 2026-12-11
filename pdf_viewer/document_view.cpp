@@ -2186,16 +2186,22 @@ void DocumentView::fill_cached_virtual_rects(bool force) {
         }
     }
     if (!needs_refill) {
-        min_virtual_x = FLT_MAX;
-        max_virtual_x = FLT_MIN;
-        max_virtual_y = FLT_MIN;
-
-        for (auto r : cached_virtual_rects) {
-            min_virtual_x = std::min(min_virtual_x, r.x0);
-            max_virtual_x = std::max(max_virtual_x, r.x1);
-            max_virtual_y = std::max(max_virtual_y, r.y1);
+        if (cached_virtual_rects.empty()) {
+            min_virtual_x = 0.0f;
+            max_virtual_x = 0.0f;
+            max_virtual_y = 0.0f;
         }
+        else {
+            min_virtual_x = FLT_MAX;
+            max_virtual_x = -FLT_MAX;
+            max_virtual_y = -FLT_MAX;
 
+            for (auto r : cached_virtual_rects) {
+                min_virtual_x = std::min(min_virtual_x, r.x0);
+                max_virtual_x = std::max(max_virtual_x, r.x1);
+                max_virtual_y = std::max(max_virtual_y, r.y1);
+            }
+        }
     }
 }
 

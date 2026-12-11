@@ -532,7 +532,7 @@ void MainWidget::set_overview_position(int page, float offset, std::optional<std
 void MainWidget::set_overview_link(PdfLink link) {
 
     auto [page, offset_x, offset_y] = parse_uri(mupdf_context, doc()->doc, link.uri);
-    if (page >= 1) {
+    if (page >= 1 && !link.rects.empty() && doc()) {
         AbsoluteRect source_absolute_rect = DocumentRect(link.rects[0], link.source_page).to_absolute(doc());
         std::wstring source_text = doc()->get_pdf_link_text(link);
 
@@ -740,7 +740,7 @@ void MainWidget::mouseMoveEvent(QMouseEvent* mouse_event) {
     }
 
     if (!is_scratchpad_mode()){
-        if (render_widget->is_window_point_in_overview(normal_mpos)) {
+        if (doc() && render_widget->is_window_point_in_overview(normal_mpos)) {
             link = doc()->get_link_in_pos(render_widget->window_pos_to_overview_pos(normal_mpos));
             if (link) {
                 setCursor(Qt::PointingHandCursor);
@@ -2524,7 +2524,7 @@ void MainWidget::handle_left_click(WindowPos click_pos, bool down, bool is_shift
         NormalizedWindowPos nwp = main_document_view->window_to_normalized_window_pos(click_pos);
 
         if (down && is_visual_mark_mode()) {
-            if (screen()->orientation() == Qt::PortraitOrientation) {
+            if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
                 if (PORTRAIT_VISUAL_MARK_NEXT.enabled && PORTRAIT_VISUAL_MARK_NEXT.contains(nwp)) {
                     move_visual_mark_next();
                     was_last_mouse_down_in_ruler_next_rect = true;
@@ -3200,6 +3200,10 @@ void MainWidget::mouseDoubleClickEvent(QMouseEvent* mevent) {
                 update_text_selection(mouse_abspos);
             }
 
+        }
+
+        if (!doc()) {
+            return;
         }
 
         int bookmark_index = doc()->get_bookmark_index_at_pos(mouse_abspos);
@@ -4264,8 +4268,9 @@ void MainWidget::get_window_params_for_one_window_mode(int* main_window_size, in
         main_window_move[1] = SINGLE_MAIN_WINDOW_MOVE[1];
     }
     else {
-        int window_width = QGuiApplication::primaryScreen()->geometry().width();
-        int window_height = QGuiApplication::primaryScreen()->geometry().height();
+        QScreen* primary_screen = QGuiApplication::primaryScreen();
+        int window_width = primary_screen ? primary_screen->geometry().width() : 1280;
+        int window_height = primary_screen ? primary_screen->geometry().height() : 720;
 
         main_window_size[0] = window_width;
         main_window_size[1] = window_height;
@@ -8051,7 +8056,9 @@ void MainWidget::handle_export_marked_data() {
 }
 
 void MainWidget::handle_goto_random_page() {
+    if (!doc()) return;
     int num_pages = doc()->num_pages();
+    if (num_pages <= 0) return;
     int random_page = rand() % num_pages;
     main_document_view->goto_page(random_page);
     invalidate_render();
@@ -9839,7 +9846,7 @@ std::string MainWidget::get_user_agent_string() {
 
 void MainWidget::handle_select_current_search_match() {
     std::optional<SearchResult> maybe_current_search_match = render_widget->get_current_search_result();
-    if (maybe_current_search_match) {
+    if (maybe_current_search_match && !maybe_current_search_match->rects.empty()) {
         SearchResult current_search_match = maybe_current_search_match.value();
         DocumentPos selection_begin_doc, selection_end_doc;
         selection_begin_doc.x = current_search_match.rects[0].x0;
@@ -10424,6 +10431,7 @@ QString MainWidget::run_macro_on_main_thread(QString macro_string, bool wait_for
 QString MainWidget::read_file(QString path, bool encode_base_64) {
     bool is_done = false;
     QString res;
+    QPointer<MainWidget> self(this);
 
     QMetaObject::invokeMethod(this, [&, path]() {
         QFile file(path);
@@ -10439,7 +10447,7 @@ QString MainWidget::read_file(QString path, bool encode_base_64) {
         is_done = true;
         });
 
-    while (!is_done) {
+    while (!is_done && self) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     };
     return res;
@@ -10448,6 +10456,7 @@ QString MainWidget::read_file(QString path, bool encode_base_64) {
 QString MainWidget::perform_network_request(QString url) {
     bool is_done = false;
     QString res;
+    QPointer<MainWidget> self(this);
 
     QMetaObject::invokeMethod(this, [&, url]() {
             QNetworkRequest req;
@@ -10456,10 +10465,11 @@ QString MainWidget::perform_network_request(QString url) {
             reply->setProperty("sioyek_js_extension", "true");
             QObject::connect(reply, &QNetworkReply::finished, [&, reply]() {
                 res = QString::fromUtf8(reply->readAll());
+                reply->deleteLater();
                 is_done = true;
                 });
         });
-    while (!is_done) {
+    while (!is_done && self) {
         std::this_thread::sleep_for(std::chrono::milliseconds(100));
     };
     return res;
@@ -10492,10 +10502,14 @@ void MainWidget::run_javascript_command(std::wstring javascript_code, std::optio
     }
 
     if (is_async) {
-        std::thread ext_thread = std::thread([&, content]() {
-            QJSEngine* engine = take_js_engine(true);
+        QPointer<MainWidget> self(this);
+        std::thread ext_thread = std::thread([self, content]() {
+            if (!self) return;
+            QJSEngine* engine = self->take_js_engine(true);
             auto res = engine->evaluate(content);
-            release_async_js_engine(engine);
+            if (self) {
+                self->release_async_js_engine(engine);
+            }
             });
         ext_thread.detach();
     }
@@ -10751,6 +10765,7 @@ void MainWidget::add_pixmap_to_scratchpad(QPixmap pixmap) {
 }
 
 void MainWidget::save_scratchpad() {
+    if (!doc()) return;
     auto scratchpad_file_name = doc()->get_scratchpad_file_path();
 
     QJsonObject root_object;
@@ -10796,6 +10811,7 @@ void MainWidget::save_scratchpad() {
 }
 
 void MainWidget::load_scratchpad() {
+    if (!doc()) return;
     auto scratchpad_file_name = doc()->get_scratchpad_file_path();
 
 
