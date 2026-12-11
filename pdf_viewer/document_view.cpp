@@ -428,7 +428,7 @@ NormalizedWindowRect DocumentView::absolute_to_window_rect(AbsoluteRect doc_rect
 
 NormalizedWindowPos DocumentView::document_to_window_pos(DocumentPos doc_pos) {
 
-    if (current_document) {
+    if (current_document && view_width > 0 && view_height > 0) {
         WindowPos window_pos = document_to_window_pos_in_pixels_uncentered(doc_pos);
         double halfwidth = static_cast<double>(view_width) / 2;
         double halfheight = static_cast<double>(view_height) / 2;
@@ -568,7 +568,7 @@ void DocumentView::goto_mark(char symbol) {
     }
 }
 void DocumentView::goto_end() {
-    if (current_document) {
+    if (current_document && current_document->num_pages() > 0) {
         int last_page_index = current_document->num_pages() - 1;
         set_offset_y(current_document->get_accum_page_height(last_page_index) + current_document->get_page_height(last_page_index));
     }
@@ -2084,10 +2084,13 @@ AbsoluteDocumentPos DocumentView::virtual_to_absolute_pos(const VirtualPos& vpos
     docpos.x = vpos.x - cached_virtual_rects[page].x0;
     docpos.y = vpos.y - cached_virtual_rects[page].y0;
     docpos.page = page;
-    if (SAME_WIDTH && same_width_mode_first_page_width.has_value()) {
-        float factor = static_cast<float>(same_width_mode_first_page_width.value()) / current_document->get_page_width(page);
-        docpos.x /= factor;
-        docpos.y /= factor;
+    if (SAME_WIDTH && same_width_mode_first_page_width.has_value() && same_width_mode_first_page_width.value() > 0) {
+        float page_width = current_document->get_page_width(page);
+        if (page_width > 0.0f) {
+            float factor = static_cast<float>(same_width_mode_first_page_width.value()) / page_width;
+            docpos.x /= factor;
+            docpos.y /= factor;
+        }
     }
 
 
@@ -2166,7 +2169,7 @@ void DocumentView::fill_cached_virtual_rects(bool force) {
                     float page_width = current_document->get_page_width(i);
                     float page_height = current_document->get_page_height(i);
 
-                    if (SAME_WIDTH) {
+                    if (SAME_WIDTH && page_width > 0.0f && first_page_width > 0) {
                         float factor = static_cast<float>(first_page_width) / page_width;
                         page_width *= factor;
                         page_height *= factor;

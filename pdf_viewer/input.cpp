@@ -8078,12 +8078,14 @@ InputParseTreeNode* parse_key_config_files(CommandManager* command_manager, cons
     for (auto additional_keymap : ADDITIONAL_KEYMAPS) {
         QString keymap_string = QString::fromStdWString(additional_keymap.keymap_string);
         int last_space_index = keymap_string.lastIndexOf(' ');
-        std::wstring command_name = keymap_string.left(last_space_index).toStdWString();
-        std::wstring mapping = keymap_string.right(keymap_string.size() - last_space_index - 1).toStdWString();
-        command_strings.push_back(command_name);
-        command_keys.push_back(mapping);
-        command_files.push_back(additional_keymap.file_name);
-        command_line_numbers.push_back(additional_keymap.line_number);
+        if (last_space_index >= 0) {
+            std::wstring command_name = keymap_string.left(last_space_index).toStdWString();
+            std::wstring mapping = keymap_string.right(keymap_string.size() - last_space_index - 1).toStdWString();
+            command_strings.push_back(command_name);
+            command_keys.push_back(mapping);
+            command_files.push_back(additional_keymap.file_name);
+            command_line_numbers.push_back(additional_keymap.line_number);
+        }
     }
 
     return parse_lines(command_manager, command_keys, command_strings, command_files, command_line_numbers);

@@ -4153,7 +4153,7 @@ void MainWidget::execute_command(std::wstring command, std::wstring text, bool w
 
 
             std::wstring selected_line_text;
-            if (main_document_view) {
+            if (main_document_view_has_document()) {
                 selected_line_text = main_document_view->get_selected_line_text().value_or(L"");
                 command_parts[i].replace("%{zoom_level}", QString::number(main_document_view->get_zoom_level()));
                 DocumentPos docpos = main_document_view->get_offsets().to_document(doc());
@@ -6295,7 +6295,9 @@ MainWidget* MainWidget::create_restored_window(MainWidget* sibling, const Window
     MainWidget* new_w = new MainWidget(sibling);
     new_w->execute_macro_if_enabled(STARTUP_COMMANDS);
     new_w->open_tabs(state.tabs);
-    new_w->open_document(state.tabs[0]);
+    if (!state.tabs.empty()) {
+        new_w->open_document(state.tabs[0]);
+    }
     if (!state.geometry_hex.empty()) {
         new_w->restoreGeometry(QByteArray::fromHex(QByteArray::fromStdString(state.geometry_hex)));
     } else {
@@ -11569,23 +11571,29 @@ QString MainWidget::perform_network_request_with_headers(QString method, QString
         else {
             reply = network_manager.get(req, QJsonDocument(request).toJson());
         }
+        reply->setProperty("sioyek_js_extension", true);
 
-        QObject::connect(reply, &QNetworkReply::readyRead, [reply, is_done, response]() {
-            auto content = reply->readAll();
-            if (is_done) {
-                *is_done = true;
-            }
+        if (is_done) {
+            QEventLoop loop;
+            QByteArray buffer;
+            QObject::connect(reply, &QNetworkReply::readyRead, [reply, &buffer]() {
+                buffer.append(reply->readAll());
+            });
+            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+            QObject::connect(this, &QObject::destroyed, &loop, &QEventLoop::quit);
+            loop.exec();
+            buffer.append(reply->readAll());
             if (response) {
-                *response = content;
+                *response = std::move(buffer);
             }
-            });
-
-        QObject::connect(reply, &QNetworkReply::finished, [reply, is_done]() {
-            if (is_done) {
-                *is_done = true;
-            }
+            *is_done = true;
             reply->deleteLater();
+        }
+        else {
+            QObject::connect(reply, &QNetworkReply::finished, [reply]() {
+                reply->deleteLater();
             });
+        }
         return "";
 
     }
@@ -11603,10 +11611,6 @@ QString MainWidget::perform_network_request_with_headers(QString method, QString
             Q_ARG(bool*, &done),
             Q_ARG(QByteArray*, &resp)
         );
-
-        while (!done) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        }
 
         return QString::fromUtf8(resp);
 

@@ -6062,6 +6062,7 @@ synctex_scanner_p synctex_scanner_new_with_output_file(const char * output, cons
         return parse? synctex_scanner_parse(scanner):scanner;
     }
     _synctex_error("No file?");
+    synctex_scanner_free(scanner);
     return NULL;
 }
 

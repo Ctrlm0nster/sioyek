@@ -417,79 +417,76 @@ void PdfRenderer::run_search(int thread_index)
 
             int num_pages_in_document = fz_count_pages(mupdf_context, doc);
 
-            int page_begin = 0;
-            int page_end = num_pages_in_document - 1;
+            if (num_pages_in_document > 0) {
+                int page_begin = 0;
+                int page_end = num_pages_in_document - 1;
 
-            if (num_pages_in_document <= 0) {
+                if (req.range) {
+                    page_begin = req.range.value().first - 1;
+                    page_end = req.range.value().second - 1;
+                }
+                // make sure page range is valid {
+                if (page_begin < 0) page_begin = 0;
+                if (page_begin > num_pages_in_document - 1) page_begin = num_pages_in_document - 1;
+                if (page_end < 0) page_end = 0;
+                if (page_end > num_pages_in_document - 1) page_end = num_pages_in_document - 1;
+                //}
+
+                int num_pages = page_end - page_begin + 1;
+
                 req.search_results_mutex->lock();
                 req.search_results->clear();
-                *req.is_searching = false;
+                *req.is_searching = true;
                 req.search_results_mutex->unlock();
-                emit search_advance();
-                continue;
+
+                if (req.start_page > page_end || req.start_page < page_begin) {
+                    req.start_page = page_begin;
+                }
+
+                int num_handled_pages = 0;
+                int i = req.start_page;
+                while (num_handled_pages < num_pages && !should_cancel_search()) {
+                    num_handled_pages++;
+
+                    stext_page = fz_new_stext_page_from_page_number(mupdf_context, doc, i, nullptr);
+
+                    std::vector<fz_stext_char*> flat_chars;
+                    get_flat_chars_from_stext_page(stext_page, flat_chars, false);
+                    std::wstring page_text;
+                    std::vector<int> page_begin_indices;
+                    flat_char_prism2(flat_chars, i, page_text, page_begin_indices);
+                    std::vector<SearchResult> page_results;
+                    if (req.is_regex == false) {
+                        page_results = search_text_with_index(page_text, page_begin_indices, req.search_term, search_case_sensitivity, 0, 0, 0);
+                    }
+                    else {
+                        page_results = search_regex_with_index(page_text, page_begin_indices, req.search_term, search_case_sensitivity, 0, 0, 0);
+                    }
+
+                    for (auto& pr : page_results) {
+                        pr.page = i;
+                    }
+
+                    {
+                        std::lock_guard lock(*req.search_results_mutex);
+                        req.search_results->insert(req.search_results->end(), page_results.begin(), page_results.end());
+                        *req.percent_done = static_cast<float>(num_handled_pages) / num_pages;
+                    }
+                    if (num_handled_pages % 16 == 0) emit search_advance();
+
+                    fz_drop_stext_page(mupdf_context, stext_page);
+                    stext_page = nullptr;
+
+
+                    i++;
+                    if (i > page_end) {
+                        i = page_begin;
+                    }
+                }
             }
-
-            if (req.range) {
-                page_begin = req.range.value().first - 1;
-                page_end = req.range.value().second - 1;
-            }
-            // make sure page range is valid {
-            if (page_begin < 0) page_begin = 0;
-            if (page_begin > num_pages_in_document - 1) page_begin = num_pages_in_document - 1;
-            if (page_end < 0) page_end = 0;
-            if (page_end > num_pages_in_document - 1) page_end = num_pages_in_document - 1;
-            //}
-
-            int num_pages = page_end - page_begin + 1;
-
-            req.search_results_mutex->lock();
-            req.search_results->clear();
-            *req.is_searching = true;
-            req.search_results_mutex->unlock();
-
-            if (req.start_page > page_end || req.start_page < page_begin) {
-                req.start_page = page_begin;
-            }
-
-            int num_handled_pages = 0;
-            int i = req.start_page;
-            while (num_handled_pages < num_pages && !should_cancel_search()) {
-                num_handled_pages++;
-
-                stext_page = fz_new_stext_page_from_page_number(mupdf_context, doc, i, nullptr);
-
-                std::vector<fz_stext_char*> flat_chars;
-                get_flat_chars_from_stext_page(stext_page, flat_chars, false);
-                std::wstring page_text;
-                std::vector<int> page_begin_indices;
-                flat_char_prism2(flat_chars, i, page_text, page_begin_indices);
-                std::vector<SearchResult> page_results;
-                if (req.is_regex == false) {
-                    page_results = search_text_with_index(page_text, page_begin_indices, req.search_term, search_case_sensitivity, 0, 0, 0);
-                }
-                else {
-                    page_results = search_regex_with_index(page_text, page_begin_indices, req.search_term, search_case_sensitivity, 0, 0, 0);
-                }
-
-                for (auto& pr : page_results) {
-                    pr.page = i;
-                }
-
-                {
-                    std::lock_guard lock(*req.search_results_mutex);
-                    req.search_results->insert(req.search_results->end(), page_results.begin(), page_results.end());
-                    *req.percent_done = static_cast<float>(num_handled_pages) / num_pages;
-                }
-                if (num_handled_pages % 16 == 0) emit search_advance();
-
-                fz_drop_stext_page(mupdf_context, stext_page);
-                stext_page = nullptr;
-
-
-                i++;
-                if (i > page_end) {
-                    i = page_begin;
-                }
+            else {
+                std::lock_guard lock(*req.search_results_mutex);
+                req.search_results->clear();
             }
         }
         fz_always(mupdf_context) {

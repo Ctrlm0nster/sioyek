@@ -373,7 +373,7 @@ void PdfViewWidget::render_line_window(RenderHandle program, float gl_vertical_p
 }
 void PdfViewWidget::render_highlight_window(RenderHandle program, NormalizedWindowRect window_rect, int flags, int line_width_in_pixels) {
 
-    if (is_rotated()) {
+    if (is_rotated() || document_view->get_view_height() <= 0) {
         return;
     }
 
@@ -985,7 +985,7 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
             }
         }
 
-        const bool use_page_stencil = stencils_allowed && ((BACKGROUND_PIXEL_FIX && !in_overview) || document_view->is_two_page_mode());
+        const bool use_page_stencil = stencils_allowed && !in_overview && (BACKGROUND_PIXEL_FIX || document_view->is_two_page_mode());
         if (use_page_stencil) {
             if (BACKGROUND_PIXEL_FIX) {
                 page_content.x1 -= 1.0f / zoom_level;
@@ -1052,7 +1052,7 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
         }
 
 
-        float device_pixel_ratio = static_cast<float>(devicePixelRatio());
+        float device_pixel_ratio = static_cast<float>(devicePixelRatioF());
 
         if (DISPLAY_RESOLUTION_SCALE > 0) {
             device_pixel_ratio *= DISPLAY_RESOLUTION_SCALE;
@@ -1077,6 +1077,9 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
         }
         else {
             if (!SHOULD_DRAW_UNRENDERED_PAGES) {
+                if (use_page_stencil) {
+                    disable_stencil();
+                }
                 continue;
             }
             float white[3] = {1, 1, 1};
@@ -2911,6 +2914,9 @@ void PdfViewWidget::bind_default() {
 }
 
 void PdfViewWidget::add_coordinates_for_window_point(DocumentView* dv, float window_x, float window_y, float r, int point_polygon_vertices, std::vector<float>& out_coordinates){
+    if (width() <= 0 || height() <= 0) {
+        return;
+    }
 
     float thickness_x = dv->get_zoom_level() / width();
     float thickness_y = dv->get_zoom_level() / height();
@@ -3057,11 +3063,15 @@ void PdfViewWidget::compile_drawings(DocumentView* dv, const std::vector<Freehan
         if (drawing.points.size() <= 0) {
             continue;
         }
-        if (!visible_drawing_mask[drawing.type - 'a']) {
+        const int type_idx = drawing.type - 'a';
+        if (type_idx < 0 || type_idx >= 26) {
+            continue;
+        }
+        if (!visible_drawing_mask[type_idx]) {
             continue;
         }
         if (drawing.points.size() == 1) {
-            add_point_coords(drawing.points[0], drawing.type - 'a');
+            add_point_coords(drawing.points[0], type_idx);
 
             continue;
 
@@ -3257,7 +3267,9 @@ void PdfViewWidget::render_compiled_drawings() {
         mode_highlight_colors[i * 3 + 2] = res[2];
     }
 
-    if (scratchpad->cached_compiled_drawing_data.has_value()) {
+    if (scratchpad->cached_compiled_drawing_data.has_value() &&
+        scratchpad->get_view_width() > 0 &&
+        scratchpad->get_view_height() > 0) {
         float scale[] = {
             2 * scratchpad->get_zoom_level() / scratchpad->get_view_width() ,
             2 * scratchpad->get_zoom_level() / scratchpad->get_view_height()
@@ -3344,13 +3356,17 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
         if (drawing.points.size() <= 0) {
             continue;
         }
-        if (!visible_drawing_mask[drawing.type - 'a']) {
+        const int type_idx = drawing.type - 'a';
+        if (type_idx < 0 || type_idx >= 26) {
+            continue;
+        }
+        if (!visible_drawing_mask[type_idx]) {
             continue;
         }
 
-        float current_drawing_color_[4] = { HIGHLIGHT_COLORS[(drawing.type - 'a') * 3],
-            HIGHLIGHT_COLORS[(drawing.type - 'a') * 3 + 1],
-             HIGHLIGHT_COLORS[(drawing.type - 'a') * 3 + 2],
+        float current_drawing_color_[4] = { HIGHLIGHT_COLORS[type_idx * 3],
+            HIGHLIGHT_COLORS[type_idx * 3 + 1],
+             HIGHLIGHT_COLORS[type_idx * 3 + 2],
             drawing.alpha
         };
         float current_drawing_color[4] = {0};

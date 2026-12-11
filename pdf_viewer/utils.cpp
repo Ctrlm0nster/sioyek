@@ -909,7 +909,7 @@ fz_stext_line* find_closest_line_to_document_point(fz_stext_page* page, fz_point
                 if (distance < min_distance) {
                     min_distance = distance;
                     result = line;
-                    *out_index = index;
+                    if (out_index) *out_index = index;
                 }
             }
         }
@@ -933,7 +933,7 @@ fz_stext_char* find_closest_char_to_document_point(const std::vector<fz_stext_ch
         if (distance < min_distance) {
             min_distance = distance;
             res = current_char;
-            *location_index = index;
+            if (location_index) *location_index = index;
         }
         index++;
     }
@@ -1150,18 +1150,8 @@ void run_command(std::wstring command, QStringList parameters, bool wait) {
 
 
     // todo: use setProcessChanellMode to use the same console as the parent process
-    QProcess* process = new QProcess;
     QString qcommand = QString::fromStdWString(command);
     QStringList qparameters;
-
-    QObject::connect(process, &QProcess::errorOccurred, [process](QProcess::ProcessError error) {
-        auto msg = process->errorString().toStdWString();
-        show_error_message(msg);
-        });
-
-    QObject::connect(process, qOverload<int, QProcess::ExitStatus >(&QProcess::finished), [process](int exit_code, QProcess::ExitStatus stat) {
-        process->deleteLater();
-        });
 
     for (int i = 0; i < parameters.size(); i++) {
         qparameters.append(parameters[i]);
@@ -1169,18 +1159,14 @@ void run_command(std::wstring command, QStringList parameters, bool wait) {
     //qparameters.append(QString::fromStdWString(parameters));
 
     if (wait) {
-        QProcess* process = new QProcess;
-        QObject::connect(process, &QProcess::errorOccurred, [process](QProcess::ProcessError error) {
-            auto msg = process->errorString().toStdWString();
+        QProcess process;
+        QObject::connect(&process, &QProcess::errorOccurred, [&process](QProcess::ProcessError error) {
+            auto msg = process.errorString().toStdWString();
             show_error_message(msg);
             });
 
-        QObject::connect(process, qOverload<int, QProcess::ExitStatus >(&QProcess::finished), [process](int exit_code, QProcess::ExitStatus stat) {
-            process->deleteLater();
-            });
-
-        process->start(qcommand, qparameters);
-        process->waitForFinished();
+        process.start(qcommand, qparameters);
+        process.waitForFinished();
     }
     else {
         QProcess::startDetached(qcommand, qparameters);
@@ -3451,13 +3437,16 @@ fz_rect get_first_page_size(fz_context* ctx, const std::wstring& document_path) 
     bool failed = false;
     
     fz_rect bounds;
+    fz_document* doc = nullptr;
+    fz_page* first_page = nullptr;
 
     fz_try(ctx) {
-        fz_document* doc = fz_open_document(ctx, path.c_str());
+        doc = fz_open_document(ctx, path.c_str());
 
-        fz_page* first_page = fz_load_page(ctx, doc, 0);
+        first_page = fz_load_page(ctx, doc, 0);
         bounds = fz_bound_page(ctx, first_page);
-
+    }
+    fz_always(ctx) {
         fz_drop_page(ctx, first_page);
         fz_drop_document(ctx, doc);
     }

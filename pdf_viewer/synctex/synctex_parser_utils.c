@@ -438,7 +438,7 @@ int _synctex_get_name(const char * output, const char * build_directory, char **
 			} else {
 				/*  There is no path extension,
 				 *  Just make a copy of base_name */
-				core_name = _synctex_merge_strings(base_name);
+				core_name = _synctex_merge_strings(base_name, NULL);
 			}
 			/*  core_name is properly set up, owned by "self". */
 			/*  creating dir_name. */
@@ -463,7 +463,7 @@ int _synctex_get_name(const char * output, const char * build_directory, char **
 			/*  dir_name is properly set up. It ends with a path separator, if non void. */
 			/*  creating quoted_core_name. */
 			if(strchr(core_name,' ')) {
-				quoted_core_name = _synctex_merge_strings("\"",core_name,"\"");
+				quoted_core_name = _synctex_merge_strings("\"",core_name,"\"",NULL);
 			}
 			/*  quoted_core_name is properly set up. */
 			if(dir_name &&strlen(dir_name)>0) {
@@ -549,7 +549,7 @@ int _synctex_get_name(const char * output, const char * build_directory, char **
             /* set up the returned values */
             * synctex_name_ref = synctex_name;
             /* synctex_name won't always end in .gz, even when compressed. */
-            FILE * F = fopen(synctex_name, "r");
+            FILE * F = synctex_name ? fopen(synctex_name, "r") : NULL;
             if (F != NULL) {
                 if (!feof(F)
                 && 31 == fgetc(F)
