@@ -8,10 +8,18 @@ bool MySortFilterProxyModel::filter_accepts_row_column(int row, int col, const Q
 
     ensure_scores();
     if (is_tree) {
+        if (!sourceModel()) return false;
         QModelIndex current_index = sourceModel()->index(row, col, source_parent);
-        return scores[index_map[current_index]];
+        auto it = index_map.constFind(current_index);
+        if (it == index_map.constEnd() || it.value() < 0 || it.value() >= static_cast<int>(scores.size())) {
+            return false;
+        }
+        return scores[it.value()] > 0;
     }
     else {
+        if (row < 0 || row >= static_cast<int>(scores.size())) {
+            return false;
+        }
         return scores[row] > 50;
     }
 }
@@ -63,8 +71,15 @@ bool MySortFilterProxyModel::lessThan(const QModelIndex& left,
     const QModelIndex& right) const
 {
     if (is_fuzzy) {
-        int left_score = scores[index_map[left]];
-        int right_score = scores[index_map[right]];
+        ensure_scores();
+        auto left_it = index_map.constFind(left);
+        auto right_it = index_map.constFind(right);
+        int left_score = (left_it != index_map.constEnd() && left_it.value() >= 0 && left_it.value() < static_cast<int>(scores.size()))
+            ? scores[left_it.value()]
+            : -1;
+        int right_score = (right_it != index_map.constEnd() && right_it.value() >= 0 && right_it.value() < static_cast<int>(scores.size()))
+            ? scores[right_it.value()]
+            : -1;
         return left_score > right_score;
     }
     else {
@@ -118,7 +133,10 @@ int MySortFilterProxyModel::update_scores_for_index(fzf_pattern_t* pattern, cons
 
 
 void MySortFilterProxyModel::ensure_scores() const {
-    if ((scores.size() == 0) || (filterString != last_update_string)) {
+    if (!sourceModel()) return;
+    if ((scores.size() == 0) ||
+        (filterString != last_update_string) ||
+        (!is_tree && static_cast<int>(scores.size()) != sourceModel()->rowCount())) {
         update_scores();
         last_update_string = filterString;
     }
@@ -126,6 +144,8 @@ void MySortFilterProxyModel::ensure_scores() const {
 
 void MySortFilterProxyModel::update_scores() const{
     scores.clear();
+    index_map.clear();
+    if (!sourceModel()) return;
 
     int n_rows = sourceModel()->rowCount();
     int n_cols = sourceModel()->columnCount();
@@ -134,15 +154,17 @@ void MySortFilterProxyModel::update_scores() const{
     fzf_pattern_t* pattern = fzf_parse_pattern(CaseSmart, false, (char*)filter_str.c_str(), true);
 
     if (is_tree) {
+        int tree_col = std::max(0, filter_column_index);
         for (int i = 0; i < n_rows; i++) {
-            update_scores_for_index(pattern, sourceModel()->index(i, 0), filter_column_index);
+            update_scores_for_index(pattern, sourceModel()->index(i, 0), tree_col);
         }
     }
     else {
 
         if ((n_cols == 1) || (filter_column_index >= 0)) {
+            int col_to_use = std::max(0, filter_column_index);
             for (int i = 0; i < n_rows; i++) {
-                QModelIndex current_index = sourceModel()->index(i, filter_column_index);
+                QModelIndex current_index = sourceModel()->index(i, col_to_use);
 
                 QString row_data = sourceModel()->data(current_index).toString();
                 int score = compute_score(filterString, row_data);

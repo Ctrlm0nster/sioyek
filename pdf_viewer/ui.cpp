@@ -1219,7 +1219,7 @@ QList<QStandardItem*> CommandSelector::get_item(std::string command_name) {
 
 QStandardItemModel* CommandSelector::get_standard_item_model(std::vector<std::string> command_names) {
 
-    QStandardItemModel* res = new QStandardItemModel();
+    QStandardItemModel* res = new QStandardItemModel(this);
 
     for (size_t i = 0; i < command_names.size(); i++) {
         res->appendRow(get_item(command_names[i]));
@@ -1409,6 +1409,7 @@ BaseSelectorWidget::BaseSelectorWidget(QAbstractItemView* item_view, bool fuzzy,
     bool is_tree = dynamic_cast<QTreeView*>(item_view) != nullptr;
     is_fuzzy = fuzzy;
     proxy_model = new MySortFilterProxyModel(fuzzy, is_tree);
+    proxy_model->setParent(this);
     proxy_model->setFilterCaseSensitivity(Qt::CaseSensitivity::CaseInsensitive);
 
     if (item_model) {
@@ -1446,7 +1447,6 @@ BaseSelectorWidget::BaseSelectorWidget(QAbstractItemView* item_view, bool fuzzy,
     QTreeView* tree_view = dynamic_cast<QTreeView*>(abstract_item_view);
 
     if (tree_view) {
-        int n_columns = item_model->columnCount();
         tree_view->expandAll();
         tree_view->setHeaderHidden(true);
         tree_view->resizeColumnToContents(0);

@@ -245,6 +245,9 @@ public:
 
 
         QStandardItemModel* model = create_table_model(table);
+        if (model) {
+            model->setParent(this);
+        }
         //model->setItem(selected_index, 0, new QStandardItem(QString::fromStdWString(std_string_list[selected_index])));
         //QStandardItemModel* model = new QStandardItemModel();
 
@@ -513,7 +516,7 @@ public:
         QStringList string_list = QStringList::fromVector(q_string_list);
 
 
-        string_list_model = new QStringListModel(string_list);
+        string_list_model = new QStringListModel(string_list, this);
         this->proxy_model->setSourceModel(string_list_model);
 
         if (selected_index != -1) {
@@ -625,7 +628,7 @@ public:
             }
         }
 
-        list_model = new QStringListModel(dir_contents);
+        list_model = new QStringListModel(dir_contents, this);
         last_root = root_path;
         line_edit->setText(last_root);
 
@@ -654,7 +657,7 @@ public:
         }
 
         QStringList match_list = get_dir_contents(root_path, partial_name);
-        QStringListModel* new_list_model = new QStringListModel(match_list);
+        QStringListModel* new_list_model = new QStringListModel(match_list, this);
         dynamic_cast<QListView*>(get_view())->setModel(new_list_model);
         delete list_model;
         list_model = new_list_model;
