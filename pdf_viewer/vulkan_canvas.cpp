@@ -154,6 +154,8 @@ struct VulkanCanvas::Impl {
     };
     std::map<RenderHandle, Texture> textures;
     std::map<PipelineKey, std::unique_ptr<QRhiGraphicsPipeline>> pipelines;
+    std::vector<std::uint32_t> scratch_indices;
+    std::vector<std::uint32_t> scratch_segment;
 
     Layout& currentLayout() { return layouts[layout]; }
     RenderHandle currentBuffer(Gpu::Value target) {
@@ -278,7 +280,8 @@ void VulkanCanvas::render(QRhiCommandBuffer* cb) {
             // Keep premultiplied painter pixels: overlay blending uses One.
             if (image.format() == QImage::Format_RGBA8888_Premultiplied)
                 image.reinterpretAsFormat(QImage::Format_RGBA8888);
-            else image = image.convertToFormat(QImage::Format_RGBA8888);
+            else if (image.format() != QImage::Format_RGBA8888)
+                image = image.convertToFormat(QImage::Format_RGBA8888);
             entry.texture.reset(rhi()->newTexture(QRhiTexture::RGBA8, image.size()));
             createResource(entry.texture);
             updates->uploadTexture(entry.texture.get(), image);
@@ -355,15 +358,24 @@ void VulkanCanvas::render(QRhiCommandBuffer* cb) {
         pipelines.push_back(pipeline.get());
     }
     cb->beginPass(renderTarget(), impl->background, {1.0f, 0}, updates);
+    cb->setViewport(QRhiViewport(0, 0, pixel_size.width(), pixel_size.height()));
+    cb->setScissor(QRhiScissor(0, 0, pixel_size.width(), pixel_size.height()));
+    QRhiGraphicsPipeline* last_pipeline = nullptr;
+    unsigned last_stencil_ref = std::numeric_limits<unsigned>::max();
     vertex_offset = uniform_offset = 0;
     for (std::size_t i = 0; i < impl->draws.size(); ++i) {
         const auto& draw = impl->draws[i];
-        cb->setGraphicsPipeline(pipelines[i]);
-        cb->setViewport(QRhiViewport(0, 0, pixel_size.width(), pixel_size.height()));
-        cb->setScissor(QRhiScissor(0, 0, pixel_size.width(), pixel_size.height()));
+        if (pipelines[i] != last_pipeline) {
+            cb->setGraphicsPipeline(pipelines[i]);
+            last_pipeline = pipelines[i];
+            last_stencil_ref = std::numeric_limits<unsigned>::max();
+        }
         const QRhiCommandBuffer::DynamicOffset offset(0, uniform_offset);
         cb->setShaderResources(bindings[i], 1, &offset);
-        cb->setStencilRef(draw.stencil_ref);
+        if (draw.stencil_ref != last_stencil_ref) {
+            cb->setStencilRef(draw.stencil_ref);
+            last_stencil_ref = draw.stencil_ref;
+        }
         const QRhiCommandBuffer::VertexInput input(impl->vertex_buffer.get(), vertex_offset);
         cb->setVertexInput(0, 1, &input);
         cb->draw(quint32(draw.vertices.size()));
@@ -464,7 +476,11 @@ void VulkanCanvas::bindBuffer(Gpu::Value target, RenderHandle handle) {
 }
 void VulkanCanvas::bufferData(Gpu::Value target, std::size_t size, const void* data, Gpu::Value) {
     if (size > std::size_t(std::numeric_limits<qsizetype>::max())) qFatal("Geometry buffer too large");
-    impl->buffers.at(impl->currentBuffer(target)) = QByteArray(static_cast<const char*>(data), qsizetype(size));
+    auto& buf = impl->buffers.at(impl->currentBuffer(target));
+    buf.resize(qsizetype(size));
+    if (size > 0 && data) {
+        std::memcpy(buf.data(), data, size);
+    }
 }
 void VulkanCanvas::vertexAttribute(unsigned index, int size, Gpu::Value type, bool, int stride, const void* offset) {
     auto& attr = impl->currentLayout().attributes.at(index);
@@ -482,9 +498,11 @@ void VulkanCanvas::disableAttribute(unsigned index) { impl->currentLayout().attr
 void VulkanCanvas::bindTexture(Gpu::Value, RenderHandle handle) { impl->texture = handle; }
 void VulkanCanvas::useProgram(RenderHandle program) { impl->program = program; }
 int VulkanCanvas::uniformLocation(RenderHandle, const char* name) {
-    const std::map<std::string, int> names = {{"contrast", Contrast}, {"highlight_color", HighlightColor},
+    static const std::map<std::string_view, int> names = {
+        {"contrast", Contrast}, {"highlight_color", HighlightColor},
         {"opacity", Opacity}, {"line_color", LineColor}, {"time", Time}, {"transform_matrix", Transform},
-        {"background_color", BackgroundColor}, {"offset", Offset}, {"scale", Scale}, {"type_colors", TypeColors}};
+        {"background_color", BackgroundColor}, {"offset", Offset}, {"scale", Scale}, {"type_colors", TypeColors}
+    };
     return names.at(name);
 }
 void VulkanCanvas::uniform1f(int location, float value) {
@@ -566,9 +584,9 @@ void VulkanCanvas::clear(unsigned buffers) {
 }
 void VulkanCanvas::drawArrays(Gpu::Value topology, int first, int count) {
     if (first < 0 || count < 0) qFatal("Invalid vertex range");
-    std::vector<std::uint32_t> indices(count);
-    std::iota(indices.begin(), indices.end(), first);
-    recordDraw(topology, indices);
+    impl->scratch_indices.resize(static_cast<std::size_t>(count));
+    std::iota(impl->scratch_indices.begin(), impl->scratch_indices.end(), static_cast<std::uint32_t>(first));
+    recordDraw(topology, impl->scratch_indices);
 }
 void VulkanCanvas::drawElements(Gpu::Value topology, int count, Gpu::Value type, const void* offset) {
     if (type != Gpu::UnsignedInt || count < 0) qFatal("Invalid index format");
@@ -578,9 +596,9 @@ void VulkanCanvas::drawElements(Gpu::Value topology, int count, Gpu::Value type,
     const auto size = std::size_t(count) * sizeof(std::uint32_t);
     if (start > std::size_t(bytes.size()) || size > std::size_t(bytes.size()) - start)
         qFatal("Index range exceeds geometry buffer");
-    std::vector<std::uint32_t> indices(count);
-    std::memcpy(indices.data(), bytes.constData() + start, size);
-    recordDraw(topology, indices);
+    impl->scratch_indices.resize(static_cast<std::size_t>(count));
+    std::memcpy(impl->scratch_indices.data(), bytes.constData() + start, size);
+    recordDraw(topology, impl->scratch_indices);
 }
 
 void VulkanCanvas::recordDraw(Gpu::Value topology, const std::vector<std::uint32_t>& indices) {
@@ -616,7 +634,8 @@ void VulkanCanvas::recordDraw(Gpu::Value topology, const std::vector<std::uint32
     };
     // Expand fans/strips/primitive restarts into portable triangle/line lists.
     // This preserves the original geometry on drivers without triangle fans.
-    std::vector<std::uint32_t> segment;
+    auto& segment = impl->scratch_segment;
+    segment.clear();
     auto emitSegment = [&] {
         auto appendVertex = [&](std::size_t i) { draw.vertices.push_back(vertex(segment[i])); };
         const auto n = segment.size();

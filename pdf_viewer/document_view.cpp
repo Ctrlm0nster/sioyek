@@ -752,7 +752,23 @@ void DocumentView::get_visible_pages(int window_height, std::vector<int>& visibl
     if (!fast_coordinates()) {
         fill_cached_virtual_rects();
 
-        for (int i = 0; i < cached_virtual_rects.size(); i++){
+        auto it = std::upper_bound(
+            cached_virtual_rects.begin(),
+            cached_virtual_rects.end(),
+            window_y_range_begin,
+            [](float y, const VirtualRect& r) { return y < r.y1; });
+        int start_idx = static_cast<int>(it - cached_virtual_rects.begin());
+        if (two_page_mode && start_idx > 0) {
+            start_idx--;
+        }
+
+        for (int i = start_idx; i < static_cast<int>(cached_virtual_rects.size()); i++) {
+            if (cached_virtual_rects[i].y0 > window_y_range_end &&
+                !virtual_to_normalized_window_rect(cached_virtual_rects[i]).is_visible(0.5f)) {
+                if (!two_page_mode || (i % 2 == 0)) {
+                    break;
+                }
+            }
             if (virtual_to_normalized_window_rect(cached_virtual_rects[i]).is_visible(0.5f)) {
                 visible_pages.push_back(i);
             }
@@ -1572,11 +1588,10 @@ void DocumentView::get_visible_links(std::vector<PdfLink>& visible_page_links) {
     std::vector<int> visible_pages;
     get_visible_pages(get_view_height(), visible_pages);
     for (auto page : visible_pages) {
-        std::vector<PdfLink> links = get_document()->get_page_merged_pdf_links(page);
-        for (auto link : links) {
-            ParsedUri parsed_uri = parse_uri(get_document()->get_mupdf_context(), get_document()->doc, link.uri);
+        const std::vector<PdfLink> links = get_document()->get_page_merged_pdf_links(page);
+        for (const auto& link : links) {
             bool is_visible = false;
-            for (auto& pageless_rect : link.rects) {
+            for (const auto& pageless_rect : link.rects) {
                 NormalizedWindowRect window_rect = DocumentRect(pageless_rect, page).to_window_normalized(this);
                 if (window_rect.is_visible()) {
                     is_visible = true;
@@ -2056,25 +2071,24 @@ AbsoluteDocumentPos DocumentView::virtual_to_absolute_pos(const VirtualPos& vpos
         return AbsoluteDocumentPos{ vpos.x, vpos.y };
     }
 
-    int page = -1;
+    auto it = std::upper_bound(
+        cached_virtual_rects.begin(),
+        cached_virtual_rects.end(),
+        vpos.y,
+        [](float y, const VirtualRect& r) { return y < r.y1; });
+    int page = (it != cached_virtual_rects.end())
+        ? static_cast<int>(it - cached_virtual_rects.begin())
+        : static_cast<int>(cached_virtual_rects.size()) - 1;
 
-    for (int i = 0; i < cached_virtual_rects.size(); i++) {
-        if (cached_virtual_rects[i].y1 > vpos.y) {
-            page = i;
-            break;
+    if (!cached_virtual_rects[page].contains(vpos)) {
+        int lo = std::max(0, page - 2);
+        int hi = std::min(static_cast<int>(cached_virtual_rects.size()) - 1, page + 2);
+        for (int i = lo; i <= hi; i++) {
+            if (cached_virtual_rects[i].contains(vpos)) {
+                page = i;
+                break;
+            }
         }
-    }
-
-    for (int i = 0; i < cached_virtual_rects.size(); i++) {
-        if (cached_virtual_rects[i].contains(vpos)) {
-            page = i;
-            break;
-        }
-    }
-
-
-    if (page == -1) {
-        page = cached_virtual_rects.size() - 1;
     }
 
 
@@ -2185,22 +2199,23 @@ void DocumentView::fill_cached_virtual_rects(bool force) {
                 }
             }
         }
-    }
-    if (!needs_refill) {
-        if (cached_virtual_rects.empty()) {
-            min_virtual_x = 0.0f;
-            max_virtual_x = 0.0f;
-            max_virtual_y = 0.0f;
-        }
-        else {
-            min_virtual_x = FLT_MAX;
-            max_virtual_x = -FLT_MAX;
-            max_virtual_y = -FLT_MAX;
 
-            for (auto r : cached_virtual_rects) {
-                min_virtual_x = std::min(min_virtual_x, r.x0);
-                max_virtual_x = std::max(max_virtual_x, r.x1);
-                max_virtual_y = std::max(max_virtual_y, r.y1);
+        if (!needs_refill) {
+            if (cached_virtual_rects.empty()) {
+                min_virtual_x = 0.0f;
+                max_virtual_x = 0.0f;
+                max_virtual_y = 0.0f;
+            }
+            else {
+                min_virtual_x = FLT_MAX;
+                max_virtual_x = -FLT_MAX;
+                max_virtual_y = -FLT_MAX;
+
+                for (const auto& r : cached_virtual_rects) {
+                    min_virtual_x = std::min(min_virtual_x, r.x0);
+                    max_virtual_x = std::max(max_virtual_x, r.x1);
+                    max_virtual_y = std::max(max_virtual_y, r.y1);
+                }
             }
         }
     }

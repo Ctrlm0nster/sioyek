@@ -323,6 +323,7 @@ void PdfRenderer::delete_old_pages(bool force_all, bool invalidate_all) {
     std::vector<int> indices_to_delete;
     unsigned int now = QDateTime::currentMSecsSinceEpoch();
     std::vector<int> cached_response_times;
+    cached_response_times.reserve(cached_responses.size());
 
     for (size_t i = 0; i < cached_responses.size(); i++) {
         cached_response_times.push_back(now - cached_responses[i].last_access_time);
@@ -365,11 +366,10 @@ void PdfRenderer::delete_old_pages(bool force_all, bool invalidate_all) {
         }
     }
 
-    // We erase from back to front so that erasing one element does not change
-    // the index of other elements
-    for (int j = indices_to_delete.size() - 1; j >= 0; j--) {
+    // Swap with back from back-to-front so O(K * N) vector shifts are avoided.
+    for (int j = static_cast<int>(indices_to_delete.size()) - 1; j >= 0; j--) {
         int index_to_delete = indices_to_delete[j];
-        RenderResponse resp = cached_responses[index_to_delete];
+        RenderResponse& resp = cached_responses[index_to_delete];
 
         if (resp.texture == 0) {
             queue_pixmap_drop(resp.thread, resp.pixmap);
@@ -379,7 +379,10 @@ void PdfRenderer::delete_old_pages(bool force_all, bool invalidate_all) {
             RenderImages::remove(resp.texture);
         }
 
-        cached_responses.erase(cached_responses.begin() + index_to_delete);
+        if (static_cast<size_t>(index_to_delete) + 1 < cached_responses.size()) {
+            cached_responses[index_to_delete] = std::move(cached_responses.back());
+        }
+        cached_responses.pop_back();
     }
     cached_response_mutex.unlock();
 }
@@ -445,17 +448,21 @@ void PdfRenderer::run_search(int thread_index)
 
                 int num_handled_pages = 0;
                 int i = req.start_page;
+                std::vector<fz_stext_char*> flat_chars;
+                std::wstring page_text;
+                std::vector<int> page_begin_indices;
+                std::vector<SearchResult> page_results;
                 while (num_handled_pages < num_pages && !should_cancel_search()) {
                     num_handled_pages++;
 
                     stext_page = fz_new_stext_page_from_page_number(mupdf_context, doc, i, nullptr);
 
-                    std::vector<fz_stext_char*> flat_chars;
+                    flat_chars.clear();
                     get_flat_chars_from_stext_page(stext_page, flat_chars, false);
-                    std::wstring page_text;
-                    std::vector<int> page_begin_indices;
+                    page_text.clear();
+                    page_begin_indices.clear();
                     flat_char_prism2(flat_chars, i, page_text, page_begin_indices);
-                    std::vector<SearchResult> page_results;
+                    page_results.clear();
                     if (req.is_regex == false) {
                         page_results = search_text_with_index(page_text, page_begin_indices, req.search_term, search_case_sensitivity, 0, 0, 0);
                     }

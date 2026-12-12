@@ -762,9 +762,8 @@ void MainWidget::mouseMoveEvent(QMouseEvent* mouse_event) {
         }
         else {
             setCursor(Qt::ArrowCursor);
-            if (HOVER_OVERVIEW) {
+            if (HOVER_OVERVIEW && render_widget->get_overview_page().has_value()) {
                 set_overview_page({});
-                //            invalidate_render();
             }
         }
     }
@@ -1369,22 +1368,24 @@ bool MainWidget::is_pending_link_source_filled() {
 
 std::wstring MainWidget::get_status_string(bool is_right) {
 
-    QString status_string = QString::fromStdWString(STATUS_BAR_FORMAT);
-    if (is_right) {
-        status_string = QString::fromStdWString(RIGHT_STATUS_BAR_FORMAT);
-    }
+    QString status_string = is_right
+        ? QString::fromStdWString(RIGHT_STATUS_BAR_FORMAT)
+        : QString::fromStdWString(STATUS_BAR_FORMAT);
 
     if (status_string.size() == 0) return L"";
     if (main_document_view->get_document() == nullptr) return L"";
 
-    std::wstring chapter_name = main_document_view->get_current_chapter_name();
-
     status_string.replace("%{current_page}", QString::number(get_current_page_number() + 1));
-    status_string.replace("%{current_page_label}", QString::fromStdWString(get_current_page_label()));
+    if (status_string.indexOf("%{current_page_label}") != -1) {
+        status_string.replace("%{current_page_label}", QString::fromStdWString(get_current_page_label()));
+    }
     status_string.replace("%{num_pages}", QString::number(main_document_view->get_document()->num_pages()));
 
-    if (chapter_name.size() > 0) {
-        status_string.replace("%{chapter_name}", " [ " + QString::fromStdWString(chapter_name) + " ] ");
+    if (status_string.indexOf("%{chapter_name}") != -1) {
+        std::wstring chapter_name = main_document_view->get_current_chapter_name();
+        if (chapter_name.size() > 0) {
+            status_string.replace("%{chapter_name}", " [ " + QString::fromStdWString(chapter_name) + " ] ");
+        }
     }
 
     if (status_string.indexOf("%{document_name}") != -1) {
@@ -1833,8 +1834,14 @@ void MainWidget::validate_render() {
 }
 
 void MainWidget::validate_ui() {
-    status_label_left->setText(QString::fromStdWString(get_status_string(false)));
-    status_label_right->setText(QString::fromStdWString(get_status_string(true)));
+    QString left_text = QString::fromStdWString(get_status_string(false));
+    if (status_label_left->text() != left_text) {
+        status_label_left->setText(left_text);
+    }
+    QString right_text = QString::fromStdWString(get_status_string(true));
+    if (status_label_right->text() != right_text) {
+        status_label_right->setText(right_text);
+    }
     update_command_hints_position();
     is_ui_invalidated = false;
 }

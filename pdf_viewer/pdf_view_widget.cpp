@@ -920,16 +920,56 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
 
     PageRenderParams params;
     if (!get_page_render_params(page_number, in_overview, params)) return;
+    if (params.visible_slices.empty()) return;
 
     int nh = params.nh;
     int nv = params.nv;
     float zoom_level = params.zoom_level;
     bool is_sliced = params.is_sliced;
 
+    Document* target_doc = doc(in_overview);
+    const std::wstring& doc_path = target_doc->get_path();
+    const bool should_render_annots = target_doc->should_render_pdf_annotations();
+    const float page_width = target_doc->get_page_width(page_number);
+    const float page_height = target_doc->get_page_height(page_number);
+    const float dpr_f = static_cast<float>(devicePixelRatioF());
+    float device_pixel_ratio = dpr_f;
+    if (DISPLAY_RESOLUTION_SCALE > 0) {
+        device_pixel_ratio *= DISPLAY_RESOLUTION_SCALE;
+    }
+
+    const PagelessDocumentRect full_page_rect({ 0, 0, page_width, page_height });
+    const WindowRect full_page_irect = fz_round_rect(fz_transform_rect(full_page_rect,
+        fz_scale(zoom_level, zoom_level)));
+
+    const bool use_page_stencil = stencils_allowed && !in_overview && (BACKGROUND_PIXEL_FIX || document_view->is_two_page_mode());
+    if (use_page_stencil) {
+        PagelessDocumentRect page_content = full_page_rect;
+        if (document_view->get_page_space_x() < 0) {
+            if (page_number % 2 == 1) {
+                page_content.x0 -= document_view->get_page_space_x();
+            }
+            else {
+                page_content.x1 += document_view->get_page_space_x();
+            }
+        }
+        if (BACKGROUND_PIXEL_FIX) {
+            page_content.x1 -= 1.0f / zoom_level;
+            page_content.y1 -= 1.0f / zoom_level;
+        }
+
+        clear(Gpu::StencilBuffer);
+        enable_stencil();
+        write_to_stencil();
+        draw_stencil_rects(page_number, {page_content});
+        use_stencil_to_write(true);
+    }
+
+    float page_vertices[4 * 2];
+
     for (const auto& slice : params.visible_slices) {
         int i = slice.i;
         int index = slice.index;
-        NormalizedWindowRect slice_window_rect = slice.window_rect;
 
         int v_index = i / nh;
         int h_index = i % nh;
@@ -938,20 +978,19 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
         int rendered_height = -1;
         bool exact_match = false;
 
-        RenderHandle texture = pdf_renderer->find_rendered_page(doc(in_overview)->get_path(),
+        RenderHandle texture = pdf_renderer->find_rendered_page(doc_path,
             page_number,
-            doc(in_overview)->should_render_pdf_annotations(),
+            should_render_annots,
             index,
             nh,
             nv,
             zoom_level,
-            devicePixelRatioF(),
+            dpr_f,
             &rendered_width,
             &rendered_height,
             &exact_match);
 
         waiting_for_visible_raster |= !exact_match;
-
 
         // when rotating, we swap nv and nh 
         int nh_ = nh;
@@ -962,42 +1001,7 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
             std::swap(nh_, nv_);
         }
 
-        float page_vertices[4 * 2];
-        float slice_height = doc(in_overview)->get_page_height(page_number) / nv_;
-        float slice_width = doc(in_overview)->get_page_width(page_number) / nh_;
-
         PagelessDocumentRect page_rect;
-        PagelessDocumentRect full_page_rect({ 0,
-                0,
-                 doc(in_overview)->get_page_width(page_number),
-                 doc(in_overview)->get_page_height(page_number)
-        });
-
-        WindowRect full_page_irect = fz_round_rect(fz_transform_rect(full_page_rect,
-            fz_scale(zoom_level, zoom_level)));
-        PagelessDocumentRect page_content = full_page_rect;
-        if (document_view->get_page_space_x() < 0) {
-            if (page_number % 2 == 1) {
-                page_content.x0 -= document_view->get_page_space_x();
-            }
-            else {
-                page_content.x1 += document_view->get_page_space_x();
-            }
-        }
-
-        const bool use_page_stencil = stencils_allowed && !in_overview && (BACKGROUND_PIXEL_FIX || document_view->is_two_page_mode());
-        if (use_page_stencil) {
-            if (BACKGROUND_PIXEL_FIX) {
-                page_content.x1 -= 1.0f / zoom_level;
-                page_content.y1 -= 1.0f / zoom_level;
-            }
-
-            clear(Gpu::StencilBuffer);
-            enable_stencil();
-            write_to_stencil();
-            draw_stencil_rects(page_number, {page_content});
-            use_stencil_to_write(true);
-        }
 
         if (is_sliced) {
             int orig_h = i % nh;
@@ -1047,20 +1051,7 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
             }
         }
         else {
-
             page_rect = full_page_rect;
-        }
-
-
-        float device_pixel_ratio = static_cast<float>(devicePixelRatioF());
-
-        if (DISPLAY_RESOLUTION_SCALE > 0) {
-            device_pixel_ratio *= DISPLAY_RESOLUTION_SCALE;
-        }
-
-        bool is_not_exact = true;
-        if ((full_page_irect.y1 - full_page_irect.y0) % nv == 0) {
-            is_not_exact = false;
         }
 
         NormalizedWindowRect window_rect = in_overview ? 
@@ -1077,9 +1068,6 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
         }
         else {
             if (!SHOULD_DRAW_UNRENDERED_PAGES) {
-                if (use_page_stencil) {
-                    disable_stencil();
-                }
                 continue;
             }
             float white[3] = {1, 1, 1};
@@ -1097,96 +1085,93 @@ void PdfViewWidget::render_page(int page_number, bool in_overview, ColorPalette 
         bindBuffer(Gpu::ArrayBuffer, scene_resources.vertex_buffer_object);
         bufferData(Gpu::ArrayBuffer, sizeof(page_vertices), page_vertices, Gpu::DynamicDraw);
         drawArrays(Gpu::TriangleStrip, 0, 4);
-        
-        if (use_page_stencil) {
-            disable_stencil();
-        }
+    }
 
-        if ((get_current_color_mode() != Normal) && (PRESERVE_IMAGE_COLORS) && (forced_color_palette == ColorPalette::None) && (stencils_allowed)) {
-            // render images in forced palette mode
-            fz_stext_page * stext_page = doc(in_overview)->get_stext_with_page_number(page_number);
-            std::vector<PagelessDocumentRect> image_rects;
-            if (stext_page) {
-                for (fz_stext_block* blk = stext_page->first_block; blk != nullptr; blk = blk->next) {
-                    if (blk->type == FZ_STEXT_BLOCK_IMAGE) {
-                            float im_x = blk->u.i.transform.e;
-                            float im_y = blk->u.i.transform.f;
-                            float im_w = blk->u.i.transform.a;
-                            float im_h = blk->u.i.transform.d;
-                            PagelessDocumentRect image_rect;
-                            image_rect.x0 = im_x;
-                            image_rect.x1 = im_x + im_w;
-                            image_rect.y0 = im_y;
-                            image_rect.y1 = im_y + im_h;
-                            image_rects.push_back(image_rect);
-                    }
-                }
-            }
+    if (use_page_stencil) {
+        disable_stencil();
+    }
 
-            if (!image_rects.empty()) {
-                ColorPalette target_palette = ColorPalette::Normal;
-                if (color_mode == ColorPalette::Custom && INVERTED_PRESERVED_IMAGE_COLORS) {
-                    target_palette = ColorPalette::Dark;
-                }
-
-                if (in_overview) {
-                    colorMask(false, false, false, false);
-                    stencilFunc(Gpu::Equal, 1, 0xFF);
-                    stencilOp(Gpu::Keep, Gpu::Keep, Gpu::Increment);
-                    draw_stencil_rects(page_number, image_rects, true);
-                    colorMask(true, true, true, true);
-
-                    stencilFunc(Gpu::Equal, 2, 0xFF);
-                    stencilOp(Gpu::Keep, Gpu::Keep, Gpu::Keep);
-
-                    render_page(page_number, in_overview, target_palette, false);
-
-                    colorMask(false, false, false, false);
-                    stencilFunc(Gpu::Equal, 2, 0xFF);
-                    stencilOp(Gpu::Keep, Gpu::Keep, Gpu::Decrement);
-                    draw_stencil_rects(page_number, image_rects, true);
-                    colorMask(true, true, true, true);
-
-                    stencilFunc(Gpu::Equal, 1, 0xFF);
-                    stencilOp(Gpu::Keep, Gpu::Keep, Gpu::Keep);
-                }
-                else {
-                    clear(Gpu::StencilBuffer);
-                    enable_stencil();
-                    write_to_stencil();
-                    draw_stencil_rects(page_number, image_rects, false);
-                    use_stencil_to_write(true);
-
-                    render_page(page_number, in_overview, target_palette, false);
-                    disable_stencil();
+    if ((get_current_color_mode() != Normal) && (PRESERVE_IMAGE_COLORS) && (forced_color_palette == ColorPalette::None) && (stencils_allowed)) {
+        // render images in forced palette mode once per page
+        fz_stext_page * stext_page = target_doc->get_stext_with_page_number(page_number);
+        std::vector<PagelessDocumentRect> image_rects;
+        if (stext_page) {
+            for (fz_stext_block* blk = stext_page->first_block; blk != nullptr; blk = blk->next) {
+                if (blk->type == FZ_STEXT_BLOCK_IMAGE) {
+                        float im_x = blk->u.i.transform.e;
+                        float im_y = blk->u.i.transform.f;
+                        float im_w = blk->u.i.transform.a;
+                        float im_h = blk->u.i.transform.d;
+                        PagelessDocumentRect image_rect;
+                        image_rect.x0 = im_x;
+                        image_rect.x1 = im_x + im_w;
+                        image_rect.y0 = im_y;
+                        image_rect.y1 = im_y + im_h;
+                        image_rects.push_back(image_rect);
                 }
             }
         }
 
-        if (!document_view->is_presentation_mode() && (!in_overview) && (!document_view->is_two_page_mode())){
+        if (!image_rects.empty()) {
+            ColorPalette target_palette = ColorPalette::Normal;
+            if (color_mode == ColorPalette::Custom && INVERTED_PRESERVED_IMAGE_COLORS) {
+                target_palette = ColorPalette::Dark;
+            }
 
-            // render page separator
+            if (in_overview) {
+                colorMask(false, false, false, false);
+                stencilFunc(Gpu::Equal, 1, 0xFF);
+                stencilOp(Gpu::Keep, Gpu::Keep, Gpu::Increment);
+                draw_stencil_rects(page_number, image_rects, true);
+                colorMask(true, true, true, true);
+
+                stencilFunc(Gpu::Equal, 2, 0xFF);
+                stencilOp(Gpu::Keep, Gpu::Keep, Gpu::Keep);
+
+                render_page(page_number, in_overview, target_palette, false);
+
+                colorMask(false, false, false, false);
+                stencilFunc(Gpu::Equal, 2, 0xFF);
+                stencilOp(Gpu::Keep, Gpu::Keep, Gpu::Decrement);
+                draw_stencil_rects(page_number, image_rects, true);
+                colorMask(true, true, true, true);
+
+                stencilFunc(Gpu::Equal, 1, 0xFF);
+                stencilOp(Gpu::Keep, Gpu::Keep, Gpu::Keep);
+            }
+            else {
+                clear(Gpu::StencilBuffer);
+                enable_stencil();
+                write_to_stencil();
+                draw_stencil_rects(page_number, image_rects, false);
+                use_stencil_to_write(true);
+
+                render_page(page_number, in_overview, target_palette, false);
+                disable_stencil();
+            }
+        }
+    }
+
+    if (!document_view->is_presentation_mode() && (!in_overview) && (!document_view->is_two_page_mode())) {
+        // render page separator once per page
+        if (PAGE_SEPARATOR_WIDTH > 0) {
             useProgram(scene_resources.separator_program);
 
             PagelessDocumentRect separator_rect({
                 0,
-                doc(in_overview)->get_page_height(page_number) - PAGE_SEPARATOR_WIDTH / 2,
-                doc(in_overview)->get_page_width(page_number),
-                doc(in_overview)->get_page_height(page_number) + PAGE_SEPARATOR_WIDTH / 2
+                page_height - PAGE_SEPARATOR_WIDTH / 2,
+                page_width,
+                page_height + PAGE_SEPARATOR_WIDTH / 2
                 });
 
+            NormalizedWindowRect separator_window_rect = DocumentRect(separator_rect, page_number).to_window_normalized(document_view);
+            rect_to_quad(separator_window_rect, page_vertices);
 
-            if (PAGE_SEPARATOR_WIDTH > 0) {
+            uniform3fv(scene_resources.separator_background_color_uniform_location, 1, PAGE_SEPARATOR_COLOR);
 
-                NormalizedWindowRect separator_window_rect = DocumentRect(separator_rect, page_number).to_window_normalized(document_view);
-                rect_to_quad(separator_window_rect, page_vertices);
-
-                uniform3fv(scene_resources.separator_background_color_uniform_location, 1, PAGE_SEPARATOR_COLOR);
-
-                bindBuffer(Gpu::ArrayBuffer, scene_resources.vertex_buffer_object);
-                bufferData(Gpu::ArrayBuffer, sizeof(page_vertices), page_vertices, Gpu::DynamicDraw);
-                drawArrays(Gpu::TriangleStrip, 0, 4);
-            }
+            bindBuffer(Gpu::ArrayBuffer, scene_resources.vertex_buffer_object);
+            bufferData(Gpu::ArrayBuffer, sizeof(page_vertices), page_vertices, Gpu::DynamicDraw);
+            drawArrays(Gpu::TriangleStrip, 0, 4);
         }
     }
 
@@ -1928,10 +1913,11 @@ void PdfViewWidget::my_render() {
             // there are not many links in a single PDF page.
             if (HIDE_OVERLAPPING_LINK_LABELS) {
                 for (int j = i + 1; j < all_visible_links.size(); j++) {
-                    auto other_link = all_visible_links[j];
+                    const auto& other_link = all_visible_links[j];
                     float distance = std::abs(other_link.rects[0].x0 - link.rects[0].x0) + std::abs(other_link.rects[0].y0 - link.rects[0].y0);
                     if (distance < 10) {
                         should_draw = false;
+                        break;
                     }
                 }
             }
@@ -3335,20 +3321,14 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
     enable(Gpu::DepthTest);
     clear(Gpu::DepthBuffer);
 
-    float time_diff = last_scratchpad_update_datetime.msecsTo(QDateTime::currentDateTime());
-    last_scratchpad_update_datetime = QDateTime::currentDateTime();
-
     const int N_POINT_VERTICES = 10;
     float thickness_x = dv->get_zoom_level() / width();
     float thickness_y = dv->get_zoom_level() / height();
-    //float thickness_y = thickness_x * width() / height();
 
     for (int i = drawings.size() - 1; i >= 0; i--) {
-        auto drawing = drawings[i];
-
-        if (DEBUG_SMOOTH_FREEHAND_DRAWINGS) {
-            drawing = smoothen_drawing(drawing);
-        }
+        const auto& drawing_ref = drawings[i];
+        FreehandDrawing smoothed_drawing;
+        const FreehandDrawing& drawing = DEBUG_SMOOTH_FREEHAND_DRAWINGS ? (smoothed_drawing = smoothen_drawing(drawing_ref)) : drawing_ref;
         //if (drawings.size() % 2 == 0){
         //    drawing = smoothen_drawing(drawing);
         //}
@@ -3495,9 +3475,6 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
             N_POINT_VERTICES,
             end_point_coordinates
         );
-
-        std::vector<int> indices;
-
 
         //draw the lines
         bind_points(coordinates);
@@ -3765,7 +3742,7 @@ void PdfViewWidget::render_highlight_annotations(){
             int i = visible_highlight_indices[ind];
                 for (size_t j = 0; j < highlights[i].highlight_rects.size(); j++) {
                     //uniform3fv(scene_resources.highlight_color_uniform_location, 1, &HIGHLIGHT_COLORS[(highlights[i].type - 'a') * 3]);
-                    auto adjusted_highlight_color = cc3(get_highlight_type_color(highlights[i].type));
+                    std::array<float, 3> adjusted_highlight_color;
                     get_color_for_current_mode(get_highlight_type_color(highlights[i].type), &adjusted_highlight_color[0]);
 
                     //uniform3fv(scene_resources.highlight_color_uniform_location, 1, get_highlight_type_color(highlights[i].type));
