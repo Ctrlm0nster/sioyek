@@ -2673,12 +2673,15 @@ fz_document* open_document_with_file_name(fz_context* context, std::wstring file
     float epub_width, epub_height;
     get_path_epub_size(file_name, &epub_width, &epub_height);
 
+    // Encode strings before fz_try because MuPDF's longjmp skips C++ destructors.
+    std::string file_name_utf8 = utf8_encode(file_name);
+    std::string css = EPUB_CSS.size() > 0 ? utf8_encode(EPUB_CSS) : std::string();
+
     fz_document* doc = nullptr;
     fz_try(context) {
-        doc = fz_open_document(context, utf8_encode(file_name).c_str());
+        doc = fz_open_document(context, file_name_utf8.c_str());
         if (doc && fz_is_document_reflowable(context, doc)) {
-            if (EPUB_CSS.size() > 0) {
-                std::string css = utf8_encode(EPUB_CSS);
+            if (!css.empty()) {
                 fz_set_user_css(context, css.c_str());
             }
 
