@@ -42,13 +42,15 @@ Rectangle {
 
 
         onTextChanged: {
-            tree_view.model.setFilterRegularExpression(text);
+            if (tree_view.model && tree_view.model.setFilterRegularExpression) {
+                tree_view.model.setFilterRegularExpression(text);
+            }
             //tree_view.model.setFilterCustom(text);
             //_model.setFilterCustom(text);
         }
 
         onAccepted: {
-            let item = tree_view.model.data(lview.model.index(0, 0));
+            let item = tree_view.model.data(tree_view.model.index(0, 0));
             //console.log(item);
             rootitem.itemSelected(item, 0);
         }

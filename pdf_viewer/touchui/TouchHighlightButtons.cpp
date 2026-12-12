@@ -52,9 +52,11 @@ void TouchHighlightButtons::setHighlightType(char type) {
         index = type - 'A';
     }
 
-    quick_widget->rootContext()->setContextProperty("_index", type - 'a');
+    quick_widget->rootContext()->setContextProperty("_index", index);
     quick_widget->rootContext()->setContextProperty("_current_color", convert_float3_to_qcolor(&HIGHLIGHT_COLORS[3 * index]));
-    QMetaObject::invokeMethod(quick_widget->rootObject(), "on_restart");
+    if (quick_widget->rootObject()) {
+        QMetaObject::invokeMethod(quick_widget->rootObject(), "on_restart");
+    }
 
 }
 

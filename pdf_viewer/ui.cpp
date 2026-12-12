@@ -857,7 +857,7 @@ IntConfigUI::IntConfigUI(std::string name, MainWidget* parent, int* config_locat
     max_value = max_value_;
     int_location = config_location;
 
-    int current_value = static_cast<int>((*config_location - min_value) / (max_value - min_value) * 100);
+    int current_value = *config_location;
     slider = new TouchSlider(min_value, max_value, current_value, this);
     QObject::connect(slider, &TouchSlider::itemSelected, [&](int val) {
         *int_location = val;
@@ -1249,7 +1249,10 @@ void CommandSelector::on_select(const QModelIndex& index) {
 
     // when the command text is just a number, we handle it differently by jumping to the page number
     if (is_numeric && !index.isValid()){
+        main_widget->pop_current_widget();
+        parentWidget()->setFocus();
         (*on_done)(line_edit->text().toStdString(), query);
+        return;
     }
 
     QString name = standard_item_model->data(index).toString();

@@ -312,7 +312,7 @@ void set_filtered_select_menu(MainWidget* main_widget, bool fuzzy, bool multilin
                     main_widget->pop_current_widget();
                 },
                 [&, on_delete = std::move(on_delete)](T* val) {
-                    if (val) {
+                    if (val && on_delete) {
                         on_delete(val);
                     }
                 }, main_widget);
@@ -357,7 +357,7 @@ void set_filtered_select_menu(MainWidget* main_widget, bool fuzzy, bool multilin
                     main_widget->pop_current_widget();
                 },
                 [&, on_delete = std::move(on_delete)](T* val) {
-                    if (val) {
+                    if (val && on_delete) {
                         on_delete(val);
                     }
                 }, main_widget);
@@ -376,7 +376,7 @@ void set_filtered_select_menu(MainWidget* main_widget, bool fuzzy, bool multilin
                 },
                 main_widget,
                     [on_delete = std::move(on_delete)](T* val) {
-                    if (val) {
+                    if (val && on_delete) {
                         on_delete(val);
                     }
                 },
@@ -3162,7 +3162,7 @@ void MainWidget::mouseReleaseEvent(QMouseEvent* mevent) {
 }
 
 int MainWidget::update_recent_clicks(AbsoluteDocumentPos mouse_abspos) {
-    QDateTime current_time;
+    QDateTime current_time = QDateTime::currentDateTime();
     recent_clicks.push_back({ current_time, mouse_abspos });
 
     if (recent_clicks.size() > 5) {
@@ -4928,8 +4928,10 @@ bool MainWidget::is_visual_mark_mode() {
 }
 
 void MainWidget::scroll_overview(int vertical_amount, int horizontal_amount) {
+    auto overview = render_widget->get_overview_page();
+    if (!overview.has_value()) return;
     float vertical_move_amount = VERTICAL_MOVE_AMOUNT * TOUCHPAD_SENSITIVITY * SCROLL_VIEW_SENSITIVITY;
-    OverviewState state = render_widget->get_overview_page().value();
+    OverviewState state = overview.value();
     state.absolute_offset_y += 36.0f * vertical_move_amount * vertical_amount;
     state.absolute_offset_x += 36.0f * vertical_move_amount * horizontal_amount;
     set_overview_page(state);
@@ -4937,7 +4939,9 @@ void MainWidget::scroll_overview(int vertical_amount, int horizontal_amount) {
 }
 
 void MainWidget::scroll_overview_vertical(float amount){
-    OverviewState state = render_widget->get_overview_page().value();
+    auto overview = render_widget->get_overview_page();
+    if (!overview.has_value()) return;
+    OverviewState state = overview.value();
     state.absolute_offset_y += amount;
     set_overview_page(state);
     handle_portal_overview_update();
@@ -5314,8 +5318,12 @@ void MainWidget::handle_keyboard_select(const std::wstring& text) {
                     temp_selected_text);
 
                 if (temp_selected_text.size() > 0 && temp_selected_text[temp_selected_text.size()-1] == ' ') {
-                    main_document_view->selected_character_rects.pop_back();
-                    selected_text.pop_back();
+                    if (!main_document_view->selected_character_rects.empty()) {
+                        main_document_view->selected_character_rects.pop_back();
+                    }
+                    if (!selected_text.empty()) {
+                        selected_text.pop_back();
+                    }
                 }
             }
 
@@ -5422,8 +5430,9 @@ void MainWidget::set_rect_select_mode(bool mode) {
 }
 
 void MainWidget::set_point_select_mode(bool mode) {
-
-    point_select_mode = mode;
+    if (!USE_KEYBOARD_POINT_SELECTION) {
+        point_select_mode = mode;
+    }
     if (mode == true) {
         if (USE_KEYBOARD_POINT_SELECTION) {
             handle_command_types(std::make_unique<KeyboardSelectPointCommand>(this, std::move(pending_command_instance)), 0);
@@ -5590,8 +5599,10 @@ void MainWidget::goto_mark(char symbol) {
         db_manager->select_global_mark(symbol, mark_vector);
         if (mark_vector.size() > 0) {
             assert(mark_vector.size() == 1); // we can not have more than one global mark with the same name
-            std::wstring doc_path = checksummer->get_path(mark_vector[0].first).value();
-            open_document(doc_path, 0.0f, mark_vector[0].second);
+            auto doc_path = checksummer->get_path(mark_vector[0].first);
+            if (doc_path.has_value()) {
+                open_document(doc_path.value(), 0.0f, mark_vector[0].second);
+            }
         }
 
     }
@@ -6516,28 +6527,31 @@ void MainWidget::handle_focus_text(const std::wstring& text) {
 
 void MainWidget::handle_goto_window() {
     std::vector<std::wstring> window_names;
-    std::vector<int> window_ids;
+    std::vector<MainWidget*> window_ptrs;
     for (int i = 0; i < windows.size(); i++) {
         window_names.push_back(windows[i]->windowTitle().toStdWString());
-        window_ids.push_back(i);
+        window_ptrs.push_back(windows[i]);
     }
-    set_current_widget(new FilteredSelectWindowClass<int>(FUZZY_SEARCHING, window_names,
-        window_ids,
-        [&](int* window_id) {
-            if (*window_id < windows.size()) {
-                windows[*window_id]->raise();
-                windows[*window_id]->activateWindow();
+    set_current_widget(new FilteredSelectWindowClass<MainWidget*>(FUZZY_SEARCHING, window_names,
+        window_ptrs,
+        [](MainWidget** window_ptr) {
+            if (window_ptr && std::find(windows.begin(), windows.end(), *window_ptr) != windows.end()) {
+                (*window_ptr)->raise();
+                (*window_ptr)->activateWindow();
             }
         },
         this,
-    [&](int* on_delete){
-        // close the selected window, if it is the current window, we should also focus the next window in the list
-        if (*on_delete < windows.size()) {
-            MainWidget* window_to_close = windows[*on_delete];
-            windows.erase(windows.begin() + *on_delete);
-            window_to_close->close();
-        }
-    }));
+        [this](MainWidget** on_delete) {
+            if (on_delete && std::find(windows.begin(), windows.end(), *on_delete) != windows.end()) {
+                MainWidget* window_to_close = *on_delete;
+                if (window_to_close == this) {
+                    window_to_close->deleteLater();
+                }
+                else {
+                    window_to_close->close();
+                }
+            }
+        }));
     show_current_widget();
 }
 
@@ -7123,7 +7137,7 @@ bool MainWidget::handle_double_tap(QPoint pos) {
     if (is_visual_mark_mode()) {
         NormalizedWindowPos nmp = main_document_view->window_to_normalized_window_pos(position);
         // don't want to accidentally smart jump when quickly moving the ruler
-        if (screen()->orientation() == Qt::PortraitOrientation) {
+        if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
             if (PORTRAIT_VISUAL_MARK_NEXT.contains(nmp) || PORTRAIT_VISUAL_MARK_PREV.contains(nmp)) {
                 return false;
             }
@@ -7818,7 +7832,7 @@ bool MainWidget::should_show_status_label(bool check_network) {
 
 bool MainWidget::is_in_middle_left_rect(WindowPos pos) {
     NormalizedWindowPos nwp = main_document_view->window_to_normalized_window_pos(pos);
-    if (screen()->orientation() == Qt::PortraitOrientation) {
+    if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
         return PORTRAIT_MIDDLE_LEFT_UI_RECT.contains(nwp);
     }
     else {
@@ -7828,7 +7842,7 @@ bool MainWidget::is_in_middle_left_rect(WindowPos pos) {
 
 bool MainWidget::is_in_middle_right_rect(WindowPos pos) {
     NormalizedWindowPos nwp = main_document_view->window_to_normalized_window_pos(pos);
-    if (screen()->orientation() == Qt::PortraitOrientation) {
+    if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
         return PORTRAIT_MIDDLE_RIGHT_UI_RECT.contains(nwp);
     }
     else {
@@ -7838,7 +7852,7 @@ bool MainWidget::is_in_middle_right_rect(WindowPos pos) {
 
 bool MainWidget::is_in_back_rect(WindowPos pos) {
     NormalizedWindowPos nwp = main_document_view->window_to_normalized_window_pos(pos);
-    if (screen()->orientation() == Qt::PortraitOrientation) {
+    if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
         return PORTRAIT_BACK_UI_RECT.contains(nwp);
     }
     else {
@@ -7848,7 +7862,7 @@ bool MainWidget::is_in_back_rect(WindowPos pos) {
 
 bool MainWidget::is_in_forward_rect(WindowPos pos) {
     NormalizedWindowPos nwp = main_document_view->window_to_normalized_window_pos(pos);
-    if (screen()->orientation() == Qt::PortraitOrientation) {
+    if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
         return PORTRAIT_FORWARD_UI_RECT.contains(nwp);
     }
     else {
@@ -7858,7 +7872,7 @@ bool MainWidget::is_in_forward_rect(WindowPos pos) {
 bool MainWidget::is_in_visual_mark_next_rect(WindowPos pos) {
 
     NormalizedWindowPos nwp = main_document_view->window_to_normalized_window_pos(pos);
-    if (screen()->orientation() == Qt::PortraitOrientation) {
+    if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
         return PORTRAIT_VISUAL_MARK_NEXT.contains(nwp);
     }
     else {
@@ -7869,7 +7883,7 @@ bool MainWidget::is_in_visual_mark_next_rect(WindowPos pos) {
 bool MainWidget::is_in_visual_mark_prev_rect(WindowPos pos) {
 
     NormalizedWindowPos nwp = main_document_view->window_to_normalized_window_pos(pos);
-    if (screen()->orientation() == Qt::PortraitOrientation) {
+    if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
         return PORTRAIT_VISUAL_MARK_PREV.contains(nwp);
     }
     else {
@@ -7879,7 +7893,7 @@ bool MainWidget::is_in_visual_mark_prev_rect(WindowPos pos) {
 
 bool MainWidget::is_in_edit_portal_rect(WindowPos pos) {
     NormalizedWindowPos nwp = main_document_view->window_to_normalized_window_pos(pos);
-    if (screen()->orientation() == Qt::PortraitOrientation) {
+    if (screen() && screen()->orientation() == Qt::PortraitOrientation) {
         return PORTRAIT_EDIT_PORTAL_UI_RECT.contains(nwp);
     }
     else {
@@ -8560,7 +8574,8 @@ void MainWidget::handle_goto_loaded_document() {
             if (!doc_to_delete) {
                 document_manager->remove_tab(*path);
             }
-            for (auto window : windows) {
+            std::vector<MainWidget*> windows_copy = windows;
+            for (auto window : windows_copy) {
                 if (window->doc() && window->doc()->get_path() == *path) {
                     if (window != this) {
                         window->close();
@@ -9155,6 +9170,7 @@ std::optional<Portal> MainWidget::get_target_portal(bool limit) {
 }
 
 void MainWidget::update_pending_download_portals() {
+    if (!doc()) return;
     std::vector<AbsoluteRect> pending_rects;
     for (auto pending_portal : pending_download_portals) {
 
@@ -10432,50 +10448,76 @@ QString MainWidget::run_macro_on_main_thread(QString macro_string, bool wait_for
 }
 
 QString MainWidget::read_file(QString path, bool encode_base_64) {
-    bool is_done = false;
-    QString res;
-    QPointer<MainWidget> self(this);
+    struct SharedReadState {
+        std::mutex mtx;
+        std::condition_variable cv;
+        bool is_done = false;
+        QString res;
+    };
+    auto state = std::make_shared<SharedReadState>();
+    std::shared_ptr<std::atomic<bool>> alive = alive_flag;
 
-    QMetaObject::invokeMethod(this, [&, path]() {
+    bool queued = QMetaObject::invokeMethod(this, [state, path, encode_base_64]() {
+        QString out;
         QFile file(path);
         if (file.open(QIODeviceBase::ReadOnly)) {
             if (!encode_base_64) {
-                res = QString::fromUtf8(file.readAll());
+                out = QString::fromUtf8(file.readAll());
             }
             else {
                 QByteArray data = file.readAll();
-                res = QString::fromUtf8(data.toBase64());
+                out = QString::fromUtf8(data.toBase64());
             }
         }
-        is_done = true;
-        });
+        {
+            std::lock_guard lock(state->mtx);
+            state->res = std::move(out);
+            state->is_done = true;
+        }
+        state->cv.notify_one();
+    });
+    if (!queued) return "";
 
-    while (!is_done && self) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-    };
-    return res;
+    std::unique_lock lock(state->mtx);
+    while (!state->is_done && alive->load()) {
+        state->cv.wait_for(lock, std::chrono::milliseconds(50));
+    }
+    return state->res;
 }
 
 QString MainWidget::perform_network_request(QString url) {
-    bool is_done = false;
-    QString res;
-    QPointer<MainWidget> self(this);
-
-    QMetaObject::invokeMethod(this, [&, url]() {
-            QNetworkRequest req;
-            req.setUrl(url);
-            auto reply = network_manager.get(req);
-            reply->setProperty("sioyek_js_extension", "true");
-            QObject::connect(reply, &QNetworkReply::finished, [&, reply]() {
-                res = QString::fromUtf8(reply->readAll());
-                reply->deleteLater();
-                is_done = true;
-                });
-        });
-    while (!is_done && self) {
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    struct SharedNetState {
+        std::mutex mtx;
+        std::condition_variable cv;
+        bool is_done = false;
+        QString res;
     };
-    return res;
+    auto state = std::make_shared<SharedNetState>();
+    std::shared_ptr<std::atomic<bool>> alive = alive_flag;
+
+    bool queued = QMetaObject::invokeMethod(this, [this, state, url]() {
+        QNetworkRequest req;
+        req.setUrl(url);
+        auto reply = network_manager.get(req);
+        reply->setProperty("sioyek_js_extension", "true");
+        QObject::connect(reply, &QNetworkReply::finished, [state, reply]() {
+            QString out = QString::fromUtf8(reply->readAll());
+            reply->deleteLater();
+            {
+                std::lock_guard lock(state->mtx);
+                state->res = std::move(out);
+                state->is_done = true;
+            }
+            state->cv.notify_one();
+        });
+    });
+    if (!queued) return "";
+
+    std::unique_lock lock(state->mtx);
+    while (!state->is_done && alive->load()) {
+        state->cv.wait_for(lock, std::chrono::milliseconds(50));
+    }
+    return state->res;
 }
 
 void MainWidget::execute_macro_and_return_result(QString macro_string, bool* is_done, std::wstring* result) {
@@ -10655,7 +10697,9 @@ void MainWidget::set_text_prompt_text(QString text) {
     else {
         if (current_widget_stack.size() > 0) {
             TouchTextEdit* text_edit = dynamic_cast<TouchTextEdit*>(current_widget_stack.back());
-            text_edit->set_text(text.toStdWString());
+            if (text_edit) {
+                text_edit->set_text(text.toStdWString());
+            }
         }
     }
 }

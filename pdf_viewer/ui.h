@@ -345,9 +345,15 @@ public:
 
     virtual void on_delete(const QModelIndex& source_index, const QModelIndex& selected_index) override {
         if (on_delete_function) {
-            on_delete_function(&values[source_index.row()]);
-            this->proxy_model->removeRow(selected_index.row());
-            values.erase(values.begin() + source_index.row());
+            int row = source_index.row();
+            if (row >= 0 && row < static_cast<int>(values.size())) {
+                on_delete_function(&values[row]);
+                this->proxy_model->removeRow(selected_index.row());
+                values.erase(values.begin() + row);
+                if (row < static_cast<int>(item_strings.size())) {
+                    item_strings.erase(item_strings.begin() + row);
+                }
+            }
         }
     }
 
@@ -383,12 +389,17 @@ public:
     void initialize() {
 
         QObject::connect(list_view, &TouchListView::itemSelected, [&](QString name, int index) {
-            on_done(&values[index]);
+            if (on_done && index >= 0 && index < static_cast<int>(values.size())) {
+                on_done(&values[index]);
+            }
             deleteLater();
             });
 
         QObject::connect(list_view, &TouchListView::itemDeleted, [&](QString name, int index) {
-            on_delete_function(&values[index]);
+            if (on_delete_function && index >= 0 && index < static_cast<int>(values.size())) {
+                on_delete_function(&values[index]);
+                values.erase(values.begin() + index);
+            }
             //deleteLater();
             });
     }
@@ -425,7 +436,9 @@ public:
         list_view = new TouchListView(is_fuzzy, model, selected_index, this, false, false, true);
 
         QObject::connect(list_view, &TouchListView::itemSelected, [&](QString name, int index) {
-            on_done(&values[index]);
+            if (on_done && index >= 0 && index < static_cast<int>(values.size())) {
+                on_done(&values[index]);
+            }
             deleteLater();
             });
     }
@@ -530,9 +543,12 @@ public:
 
     virtual void on_delete(const QModelIndex& source_index, const QModelIndex& selected_index) override {
         if (on_delete_function) {
-            on_delete_function(&values[source_index.row()]);
-            this->proxy_model->removeRow(selected_index.row());
-            values.erase(values.begin() + source_index.row());
+            int row = source_index.row();
+            if (row >= 0 && row < static_cast<int>(values.size())) {
+                on_delete_function(&values[row]);
+                this->proxy_model->removeRow(selected_index.row());
+                values.erase(values.begin() + row);
+            }
         }
     }
 

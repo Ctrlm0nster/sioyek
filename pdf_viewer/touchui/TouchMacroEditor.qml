@@ -89,6 +89,20 @@ Rectangle {
         visible: false
         root_model: _commands_model
         id: command_selector
+        property int editingIndex: -1
+        onItemSelected: function(val) {
+            command_selector.visible = false;
+            if (editingIndex >= 0 && editingIndex < root.items.length) {
+                let macro_string = getMacroModifierString(root.items[editingIndex]);
+                if (macro_string.length > 0) {
+                    root.items[editingIndex] = "[" + macro_string + "]" + val;
+                }
+                else {
+                    root.items[editingIndex] = val;
+                }
+            }
+            editingIndex = -1;
+        }
         // model: root.command_options
 
     }
@@ -188,17 +202,8 @@ Rectangle {
                             anchors.fill: parent
 
                             onClicked: function () {
+                                command_selector.editingIndex = index;
                                 command_selector.visible = true;
-                                command_selector.itemSelected.connect(function(val){
-                                    let macro_string = getMacroModifierString(root.items[index]);
-                                    command_selector.visible = false;
-                                    if (macro_string.length > 0){
-                                        root.items[index] = "[" + macro_string + "]" + val;
-                                    }
-                                    else{
-                                        root.items[index] = val;
-                                    }
-                                });
                             }
                         }
 

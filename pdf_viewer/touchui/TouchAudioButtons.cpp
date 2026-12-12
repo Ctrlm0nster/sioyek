@@ -14,6 +14,8 @@ TouchAudioButtons::TouchAudioButtons(QWidget* parent) : QWidget(parent) {
     //quick_widget->rootContext()->setContextProperty("_initialValue", initial_value);
     //quick_widget->rootContext()->setContextProperty("_name", name);
 
+    quick_widget->rootContext()->setContextProperty("_rate", 0.0);
+
     quick_widget->setSource(QUrl("qrc:/pdf_viewer/touchui/TouchAudioButtons.qml"));
 
 

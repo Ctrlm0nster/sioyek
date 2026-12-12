@@ -815,6 +815,7 @@ public:
 
     int get_current_mode_index() {
         if (is_modal) {
+            if (modes.size() != commands.size()) return -1;
             std::string mode_str = widget->get_current_mode_string();
             for (int i = 0; i < commands.size(); i++) {
                 if (mode_matches(mode_str, modes[i])) {
@@ -1157,6 +1158,7 @@ public:
 
     void perform() {
         QList<QVariant> values = target_location.value().toList();
+        if (values.isEmpty()) return;
         std::wstring file_name = values[0].toString().toStdWString();
 
         if (values.size() == 1) {
@@ -2418,7 +2420,10 @@ public:
     AddBookmarkFreetextCommand(MainWidget* w) : Command(cname, w) {};
 
     void on_text_change(const QString& new_text) override {
-        widget->doc()->get_bookmarks()[widget->selected_bookmark_index].description = new_text.toStdWString();
+        if (widget->doc() && widget->selected_bookmark_index >= 0 &&
+            widget->selected_bookmark_index < widget->doc()->get_bookmarks().size()) {
+            widget->doc()->get_bookmarks()[widget->selected_bookmark_index].description = new_text.toStdWString();
+        }
     }
 
     std::optional<Requirement> next_requirement(MainWidget* widget) override {
@@ -2630,6 +2635,7 @@ public:
         }
         else {
             QList<QVariant> location = val.toList();
+            if (location.size() < 3) return;
             int page = location[0].toInt();
             float x_offset = location[1].toFloat();
             float y_offset = location[2].toFloat();
@@ -3762,7 +3768,10 @@ public:
     EditSelectedBookmarkCommand(MainWidget* w) : TextCommand(cname, w) {};
 
     void on_text_change(const QString& new_text) override {
-        widget->doc()->get_bookmarks()[widget->selected_bookmark_index].description = new_text.toStdWString();
+        if (widget->doc() && widget->selected_bookmark_index >= 0 &&
+            widget->selected_bookmark_index < widget->doc()->get_bookmarks().size()) {
+            widget->doc()->get_bookmarks()[widget->selected_bookmark_index].description = new_text.toStdWString();
+        }
     }
 
     void pre_perform() override {
@@ -5007,15 +5016,19 @@ public:
 
 KeyboardSelectPointCommand::KeyboardSelectPointCommand(MainWidget* w, std::unique_ptr<Command> original_command) : Command("keyboard_point_select", w) {
     origin = std::move(original_command);
-    std::optional<Requirement> next_requirement = origin->next_requirement(widget);
-    if (next_requirement && next_requirement->type == Rect) {
-        requires_rect = true;
+    if (origin) {
+        std::optional<Requirement> next_requirement = origin->next_requirement(widget);
+        if (next_requirement && next_requirement->type == Rect) {
+            requires_rect = true;
+        }
     }
     //if(origin->next_requirement(widget) && origin->next_requirement(widget)-> )
 };
 
 void KeyboardSelectPointCommand::on_cancel() {
-    origin->on_cancel();
+    if (origin) {
+        origin->on_cancel();
+    }
     widget->set_highlighted_tags({});
     Command::on_cancel();
 
@@ -6927,6 +6940,7 @@ public:
     std::optional<Requirement> next_requirement(MainWidget* widget) {
         if (TOUCH_MODE) {
             Config* config = config_manager->get_mut_config_with_name(utf8_decode(config_name));
+            if (!config) return {};
             if ((!text.has_value()) && config->config_type == ConfigType::String) {
                 Requirement res;
                 res.type = RequirementType::Text;
@@ -6965,6 +6979,7 @@ public:
 
         if (TOUCH_MODE) {
             Config* config = widget->config_manager->get_mut_config_with_name(utf8_decode(config_name));
+            if (!config) return;
 
 
             if (config->config_type == ConfigType::String || config->config_type == ConfigType::FilePath || config->config_type == ConfigType::FolderPath) {
@@ -7014,6 +7029,7 @@ public:
                 if (text.value().substr(0, 2) == L"+=" || text.value().substr(0, 2) == L"-=") {
                     std::wstring config_name_encoded = utf8_decode(config_name);
                     Config* config_mut = widget->config_manager->get_mut_config_with_name(config_name_encoded);
+                    if (!config_mut) return;
                     ConfigType config_type = config_mut->config_type;
 
                     if (config_type == ConfigType::Int) {
