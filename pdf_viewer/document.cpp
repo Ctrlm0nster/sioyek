@@ -710,6 +710,7 @@ float Document::get_page_width(int page_index) {
 }
 
 float Document::get_page_width_median() {
+    std::lock_guard guard(page_dims_mutex);
     if (page_widths.size() == 0) {
         return 500.0f;
     }
@@ -781,12 +782,15 @@ float Document::get_page_size_smart(bool width, int page_index, float* left_rati
     *right_ratio = static_cast<float>(end_index) / histogram.size();
 
     float standard_size = 0.0f;
-    if (page_index >= 0) {
-        if (width && static_cast<size_t>(page_index) < page_widths.size()) {
-            standard_size = page_widths[page_index];
-        }
-        else if (!width && static_cast<size_t>(page_index) < page_heights.size()) {
-            standard_size = page_heights[page_index];
+    {
+        std::lock_guard guard(page_dims_mutex);
+        if (page_index >= 0) {
+            if (width && static_cast<size_t>(page_index) < page_widths.size()) {
+                standard_size = page_widths[page_index];
+            }
+            else if (!width && static_cast<size_t>(page_index) < page_heights.size()) {
+                standard_size = page_heights[page_index];
+            }
         }
     }
 
@@ -1125,6 +1129,8 @@ void Document::load_page_dimensions(bool force_load_now) {
         }
     }
 
+    load_document_metadata_from_db();
+
     auto load_page_dimensions_function = [this, n]() {
         std::vector<float> accum_page_heights_;
         std::vector<float> page_heights_;
@@ -1141,7 +1147,6 @@ void Document::load_page_dimensions(bool force_load_now) {
             //			fz_document* doc_ = fz_open_document(context_, utf8_encode(file_name).c_str());
             doc_ = open_document_with_file_name(context_, file_name);
             //fz_layout_document(context_, doc, 600, 800, 20);
-            load_document_metadata_from_db();
 
             float acc_height_ = 0.0f;
             for (int i = 0; i < n; i++) {
@@ -1951,10 +1956,10 @@ void Document::get_line_selection(AbsoluteDocumentPos selection_begin,
     fz_stext_line* closest_line_to_begin = find_closest_line_to_document_point(begin_page, begin_fz_point, &begin_index);
     fz_stext_line* closest_line_to_end = find_closest_line_to_document_point(end_page, end_fz_point, &end_index);
 
-    if ((begin_page == end_page && begin_index > end_index)) {
+    if ((begin_doc_pos.page == end_doc_pos.page && begin_index > end_index)) {
         std::swap(closest_line_to_begin, closest_line_to_end);
     }
-    else if (begin_page > end_page){
+    else if (begin_doc_pos.page > end_doc_pos.page) {
         std::swap(closest_line_to_begin, closest_line_to_end);
         std::swap(begin_doc_pos, end_doc_pos);
     }
@@ -1965,6 +1970,7 @@ void Document::get_line_selection(AbsoluteDocumentPos selection_begin,
         fz_stext_page* stext_page = get_stext_with_page_number(page_number);
 
         if (closest_line_to_begin == nullptr || closest_line_to_end == nullptr) return;
+        if (!stext_page) continue;
 
         LL_ITER(block, stext_page->first_block) {
             if (block->type == FZ_STEXT_BLOCK_TEXT) {
@@ -2041,6 +2047,9 @@ void Document::get_text_selection(fz_context* ctx, AbsoluteDocumentPos selection
 
         // for now, let's assume there is only one page
         fz_stext_page* stext_page = get_stext_with_page_number(ctx, i, doc_);
+        auto drop_text = [ctx](fz_stext_page* page) { fz_drop_stext_page(ctx, page); };
+        std::unique_ptr<fz_stext_page, decltype(drop_text)> uncached_page(
+            (doc_ && doc_ != this->doc) ? stext_page : nullptr, drop_text);
         if (!stext_page) continue;
 
         std::vector<fz_stext_char*> flat_chars;
@@ -2536,6 +2545,7 @@ void Document::embed_annotations(std::wstring new_file_path) {
 
     pdf_document* pdf_doc = pdf_specifics(context, doc);
     if (!pdf_doc) {
+        fz_close_output(context, output_file);
         fz_drop_output(context, output_file);
         show_error_message(L"Annotation embedding is only supported for PDF documents.");
         return;
@@ -2667,7 +2677,12 @@ void Document::embed_annotations(std::wstring new_file_path) {
         created_annotations.push_back(std::make_pair(pdf_page, bookmark_annot));
     }
 
-    for (auto [page_number, drawings] : page_freehand_drawings) {
+    std::map<int, std::vector<FreehandDrawing>> drawings_snapshot;
+    {
+        std::lock_guard guard(drawings_mutex);
+        drawings_snapshot = page_freehand_drawings;
+    }
+    for (const auto& [page_number, drawings] : drawings_snapshot) {
         if (page_number < 0 || page_number >= num_pages()) continue;
         for (auto drawing : drawings) {
             if (drawing.points.empty()) continue;
@@ -2783,6 +2798,7 @@ std::vector<PagelessDocumentRect> Document::get_page_flat_words(int page) {
 }
 
 void Document::rotate() {
+    std::lock_guard guard(page_dims_mutex);
     std::swap(page_heights, page_widths);
     float acc_height = 0;
     for (size_t i = 0; i < page_heights.size(); i++) {
@@ -2828,7 +2844,7 @@ std::optional<Highlight> Document::get_prev_highlight(float abs_y, char type, in
     }
 
     // now index points the the previous highlight
-    if ((index + offset) >= 0) {
+    if ((index + offset) >= 0 && static_cast<size_t>(index + offset) < sorted_highlights.size()) {
         return sorted_highlights[index + offset];
     }
 
@@ -3058,6 +3074,7 @@ int Document::add_stext_page_to_created_toc(fz_stext_page* stext_page,
 }
 
 float Document::document_to_absolute_y(int page, float doc_y) {
+    std::lock_guard guard(page_dims_mutex);
     if ((page < accum_page_heights.size()) && (page >= 0)) {
         return doc_y + accum_page_heights[page];
     }
@@ -3065,9 +3082,10 @@ float Document::document_to_absolute_y(int page, float doc_y) {
 }
 
 AbsoluteDocumentPos Document::document_to_absolute_pos(DocumentPos doc_pos) {
+    std::lock_guard guard(page_dims_mutex);
     float absolute_y = document_to_absolute_y(doc_pos.page, doc_pos.y);
     AbsoluteDocumentPos res = { doc_pos.x, absolute_y };
-    if (doc_pos.page < page_widths.size()) {
+    if (doc_pos.page >= 0 && doc_pos.page < page_widths.size()) {
         res.x -= page_widths[doc_pos.page] / 2;
     }
     return res;
@@ -3201,14 +3219,17 @@ const std::vector<AbsoluteRect>& Document::get_page_lines(
             get_line_begins_and_ends_from_histogram(hist, line_locations_begins, line_locations);
 
             std::vector<AbsoluteRect> line_rects;
-            if (page >= 0 && static_cast<size_t>(page) < page_widths.size()) {
-                for (size_t i = 0; i < line_locations_begins.size(); i++) {
-                    AbsoluteRect line_rect;
-                    line_rect.x0 = 0 - page_widths[page] / 2;
-                    line_rect.x1 = static_cast<float>(pixmap->w) / SMALL_PIXMAP_SCALE - page_widths[page] / 2;
-                    line_rect.y0 = document_to_absolute_y(page, static_cast<float>(line_locations_begins[i]) / SMALL_PIXMAP_SCALE);
-                    line_rect.y1 = document_to_absolute_y(page, static_cast<float>(line_locations[i]) / SMALL_PIXMAP_SCALE);
-                    line_rects.push_back(line_rect);
+            {
+                std::lock_guard guard(page_dims_mutex);
+                if (page >= 0 && static_cast<size_t>(page) < page_widths.size()) {
+                    for (size_t i = 0; i < line_locations_begins.size(); i++) {
+                        AbsoluteRect line_rect;
+                        line_rect.x0 = 0 - page_widths[page] / 2;
+                        line_rect.x1 = static_cast<float>(pixmap->w) / SMALL_PIXMAP_SCALE - page_widths[page] / 2;
+                        line_rect.y0 = document_to_absolute_y(page, static_cast<float>(line_locations_begins[i]) / SMALL_PIXMAP_SCALE);
+                        line_rect.y1 = document_to_absolute_y(page, static_cast<float>(line_locations[i]) / SMALL_PIXMAP_SCALE);
+                        line_rects.push_back(line_rect);
+                    }
                 }
             }
             cached_page_line_rects[page] = line_rects;
@@ -3275,6 +3296,7 @@ float Document::max_y_offset() {
 }
 
 std::wstring Document::get_page_label(int page_index) {
+    std::lock_guard guard(page_dims_mutex);
     if (page_index >= 0 && page_index < page_labels.size()) {
         return page_labels[page_index];
     }
@@ -3284,6 +3306,7 @@ std::wstring Document::get_page_label(int page_index) {
 }
 
 int Document::get_page_number_with_label(std::wstring page_label) {
+    std::lock_guard guard(page_dims_mutex);
     if (page_labels.size() > 0) {
         for (int i = 0; i < page_labels.size(); i++) {
             if (page_labels[i] == page_label) {
@@ -3488,7 +3511,7 @@ std::vector<std::wstring> Document::get_page_bib_candidates(int page_number, std
         int len = -1;
 
         if (last_bib_index != -1) {
-            len = std::string("bibligraphy").size();
+            len = std::string("bibliography").size();
         }
         if (last_ref_index != -1) {
             len = std::string("references").size();
@@ -3508,11 +3531,10 @@ std::vector<std::wstring> Document::get_page_bib_candidates(int page_number, std
     }
 
     if (out_rects) {
-
-        for (int i = 0; i < end_indices.size(); i++) {
+        int start_idx = std::max(0, bib_index);
+        for (int i = start_idx; i < end_indices.size(); i++) {
             out_rects->push_back(char_rects[end_indices[i]]);
         }
-
     }
 
     return reference_texts;
@@ -3598,8 +3620,13 @@ void Document::undo_freehand_drawing() {
     drawings_mutex.unlock();
 }
 
-const std::vector<FreehandDrawing>& Document::get_page_drawings(int page) {
-    return page_freehand_drawings[page];
+std::vector<FreehandDrawing> Document::get_page_drawings(int page) {
+    std::lock_guard guard(drawings_mutex);
+    auto it = page_freehand_drawings.find(page);
+    if (it != page_freehand_drawings.end()) {
+        return it->second;
+    }
+    return {};
 }
 
 std::vector<SelectedObjectIndex> Document::get_page_intersecting_drawing_indices(int page, AbsoluteRect absolute_rect, bool mask[26]) {
@@ -3935,6 +3962,7 @@ void Document::persist_drawings(bool force) {
     QJsonObject root_object;
     QJsonObject drawings_object;
 
+    std::lock_guard guard(drawings_mutex);
     for (auto& [page, drawings] : page_freehand_drawings) {
         QJsonArray page_drawings_array;
 
@@ -4119,9 +4147,13 @@ bool Document::is_drawing_new(const FreehandDrawing& drawing) {
     if (drawing.points.size() == 0) return false;
 
     int drawing_page = absolute_to_page_pos(drawing.points[0].pos).page;
-    for (auto page_drawing : page_freehand_drawings[drawing_page]) {
-        if (are_same(page_drawing, drawing)) {
-            return false;
+    std::lock_guard guard(drawings_mutex);
+    auto it = page_freehand_drawings.find(drawing_page);
+    if (it != page_freehand_drawings.end()) {
+        for (const auto& page_drawing : it->second) {
+            if (are_same(page_drawing, drawing)) {
+                return false;
+            }
         }
     }
     return true;
@@ -4178,22 +4210,25 @@ std::vector<Highlight> Document::get_new_sioyek_highlights(const std::vector<Hig
     return res;
 }
 int Document::num_freehand_drawings() {
+    std::lock_guard guard(drawings_mutex);
     int res = 0;
 
-    for (auto [page, drawings] : page_freehand_drawings) {
+    for (const auto& [page, drawings] : page_freehand_drawings) {
         res += drawings.size();
     }
     return res;
 }
 
 void Document::get_page_freehand_drawings_with_indices(int page, const std::vector<SelectedObjectIndex>& indices, std::vector<FreehandDrawing>&freehand_drawings, std::vector<PixmapDrawing>&pixmap_drawings){
-    //std::vector<FreehandDrawing> results;
-    const std::vector<FreehandDrawing>& page_drawings = page_freehand_drawings[page];
+    std::lock_guard guard(drawings_mutex);
+    auto it = page_freehand_drawings.find(page);
+    if (it == page_freehand_drawings.end()) return;
+    const std::vector<FreehandDrawing>& page_drawings = it->second;
     for (auto index : indices) {
-        freehand_drawings.push_back(page_drawings[index.index]);
-        //results.push_back(page_drawings[index]);
+        if (index.index >= 0 && static_cast<size_t>(index.index) < page_drawings.size()) {
+            freehand_drawings.push_back(page_drawings[index.index]);
+        }
     }
-    //return results;
 }
 int Document::get_highlight_index_with_uuid(std::string uuid) {
     for (int i = 0; i < highlights.size(); i++) {

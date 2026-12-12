@@ -1428,7 +1428,7 @@ void DatabaseManager::split_database(const std::wstring& local_database_path, co
         update_book(hash, book_state.zoom_level, book_state.offset_x, book_state.offset_y);
     }
     for (const auto& [hash, mark] : marks) {
-        insert_mark(hash, mark.symbol, mark.y_offset, new_uuid());
+        insert_mark(hash, mark.symbol, mark.y_offset, new_uuid(), mark.x_offset, mark.zoom_level);
     }
     for (const auto& [hash, bookmark] : bookmarks) {
         if (bookmark.is_freetext()) {
@@ -1753,7 +1753,7 @@ std::string create_select_query(std::string table_name,
 
         index++;
         if ((size_t)index != values.size()) {
-            ss << ", ";
+            ss << " AND ";
         }
     }
     ss << L";";
@@ -2223,7 +2223,7 @@ std::wstring DatabaseManager::generic_update_create_query(std::string table_name
         query << encode_variant(column_value);
 
         if (i < selections.size() - 1) {
-            query << L", ";
+            query << L" AND ";
         }
     }
     query << ";";

@@ -478,12 +478,12 @@ std::vector<fz_stext_char*> reorder_stext_line(fz_stext_line* line) {
 
     if (rtl) {
         std::stable_sort(reordered_chars.begin(), reordered_chars.end(), [](fz_stext_char* lhs, fz_stext_char* rhs) {
-            return lhs->quad.lr.x >= rhs->quad.lr.x;
+            return lhs->quad.lr.x > rhs->quad.lr.x;
             });
     }
     else {
         std::stable_sort(reordered_chars.begin(), reordered_chars.end(), [](fz_stext_char* lhs, fz_stext_char* rhs) {
-            return (lhs->quad.lr.x <= rhs->quad.lr.x) && (lhs->quad.ll.x < rhs->quad.ll.x);
+            return std::tie(lhs->quad.ll.x, lhs->quad.lr.x) < std::tie(rhs->quad.ll.x, rhs->quad.lr.x);
             });
     }
     return reordered_chars;
@@ -1792,23 +1792,24 @@ bool is_string_numeric_float(const std::wstring& str) {
         return false;
     }
     int dot_count = 0;
+    bool has_digit = false;
 
     for (size_t i = 0; i < str.size(); i++) {
-        if (i == 0) {
-            if (str[i] == '-') continue;
+        if (i == 0 && str[i] == '-') {
+            continue;
+        }
+        if (str[i] == '.') {
+            dot_count++;
+            if (dot_count >= 2 || !has_digit) return false;
+        }
+        else if (str[i] < L'0' || str[i] > L'9') {
+            return false;
         }
         else {
-            if (str[i] == '.') {
-                dot_count++;
-                if (dot_count >= 2) return false;
-            }
-            else if (str[i] < L'0' || str[i] > L'9') {
-                return false;
-            }
+            has_digit = true;
         }
-
     }
-    return true;
+    return has_digit;
 }
 
 QByteArray serialize_string_array(const QStringList& string_list) {
@@ -2883,7 +2884,7 @@ void lighten_color(float input[3], float output[3]) {
         static_cast<int>(input[1] * 255),
         static_cast<int>(input[2] * 255)
     );
-    float prev_lightness = static_cast<float>(color.lightness()) / 255.0f;
+    float prev_lightness = std::max(static_cast<float>(color.lightness()) / 255.0f, 1.0f / 255.0f);
     int lightness_increase = static_cast<int>((0.9f / prev_lightness) * 100);
 
     QColor lighter = color;
@@ -3238,13 +3239,17 @@ QStringList extract_paper_data_from_json_response(QJsonValue json_object, const 
         QString index_string = current_path.mid(current_path.indexOf("[") + 1, current_path.indexOf("]") - current_path.indexOf("[") - 1);
         QString key_string = current_path.left(current_path.indexOf("["));
         int index = index_string.toInt();
-        return extract_paper_data_from_json_response(json_object.toObject().value(key_string).toArray().at(index),
+        QJsonArray arr = json_object.toObject().value(key_string).toArray();
+        if (index < 0 || index >= arr.size()) {
+            return {};
+        }
+        return extract_paper_data_from_json_response(arr.at(index),
             std::vector<QString>(path.begin() + 1, path.end()));
 
     }
     else {
         if (json_object.isArray()) {
-            QJsonArray array = json_object.toObject().value(current_path.left(current_path.size() - 2)).toArray();
+            QJsonArray array = json_object.toArray();
             QStringList res;
 
             for (int i = 0; i < array.size(); i++) {
@@ -3405,14 +3410,15 @@ std::wstring get_paper_name_from_reference_text(std::wstring reference_text) {
         int ending_index = str.lastIndexOf(reference_ending_dot_regex);
         if (ending_index == -1) {
             int last_dot_index = str.lastIndexOf(".");
-            // igonre if the last dot is close to the end
-            if (str.size() - last_dot_index < 8) {
+            // ignore if the last dot is close to the end
+            if (last_dot_index > 0 && str.size() - last_dot_index < 8) {
                 str = str.left(last_dot_index - 1);
             }
-            ending_index = str.lastIndexOf(".") + 1;
+            int prev_dot = str.lastIndexOf(".");
+            ending_index = (prev_dot >= 0) ? (prev_dot + 1) : -1;
         }
 
-        while (ending_index > -1) {
+        while (ending_index > 0) {
             str = str.left(ending_index - 1);
             int starting_index = str.lastIndexOf(".");
             QString res = str.right(str.size() - starting_index - 1).trimmed();

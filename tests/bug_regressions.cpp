@@ -612,6 +612,42 @@ static void test_batch5_bugs() {
     fz_drop_context(ctx);
 }
 
+static void test_batch6_bugs() {
+    // 1. is_string_numeric_float must validate str[0] and reject "-", ".5", "a123".
+    CHECK(!is_string_numeric_float(L"a123"), "is_string_numeric_float must reject leading non-digit");
+    CHECK(!is_string_numeric_float(L".5"), "is_string_numeric_float must reject leading dot");
+    CHECK(!is_string_numeric_float(L"-"), "is_string_numeric_float must reject lone '-'");
+    CHECK(is_string_numeric_float(L"-12.5"), "is_string_numeric_float must accept '-12.5'");
+
+    // 2. lighten_color on black {0, 0, 0} must not divide by zero.
+    float black[3] = { 0.0f, 0.0f, 0.0f };
+    float lightened[3] = { -1.0f, -1.0f, -1.0f };
+    lighten_color(black, lightened);
+    CHECK(std::isfinite(lightened[0]) && std::isfinite(lightened[1]) && std::isfinite(lightened[2]),
+          "lighten_color on black must produce finite RGB values");
+
+    // 3. extract_paper_data_from_json_response must bounds-check [index] and handle array leaves.
+    QJsonObject root_obj;
+    QJsonArray arr;
+    arr.append(QString("First"));
+    root_obj.insert("items", arr);
+    QStringList oob_res = extract_paper_data_from_json_response(QJsonValue(root_obj), { "items[99]" });
+    CHECK(oob_res.isEmpty(), "extract_paper_data_from_json_response must return empty on OOB index");
+
+    // 4. get_paper_name_from_reference_text must handle short/dotless strings without QString::left(-1).
+    std::wstring ref_out = get_paper_name_from_reference_text(L".Short");
+    CHECK(ref_out == L".Short", "get_paper_name_from_reference_text on '.Short' must return input unchanged");
+
+    // 5. ConfigManager must populate default_value_string and not duplicate right_click_context_menu.
+    extern bool SHOW_RIGHT_CLICK_CONTEXT_MENU;
+    ConfigManager cm(Path(L""), Path(L""), {});
+    Config* rc_cfg = cm.get_mut_config_with_name(L"right_click_context_menu");
+    CHECK(rc_cfg != nullptr && rc_cfg->value == &SHOW_RIGHT_CLICK_CONTEXT_MENU,
+          "right_click_context_menu must point to SHOW_RIGHT_CLICK_CONTEXT_MENU");
+    CHECK(!rc_cfg->has_changed_from_default(),
+          "Unmodified config must not report has_changed_from_default() == true");
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
 
@@ -624,6 +660,7 @@ int main(int argc, char** argv) {
     test_batch3_bugs();
     test_batch4_bugs();
     test_batch5_bugs();
+    test_batch6_bugs();
 
     if (failures > 0) {
         std::cerr << failures << " regression check(s) FAILED\n";

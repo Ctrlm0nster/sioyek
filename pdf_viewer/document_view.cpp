@@ -317,9 +317,7 @@ void DocumentView::set_offset_y(float new_offset_y) {
         AbsoluteDocumentPos current = get_offsets();
         current.y = new_offset_y;
         VirtualPos new_pos = absolute_to_virtual_pos(current);
-        offset.y = new_pos.y;
-        offset.y = std::max(halfscreen_offset, offset.y);
-        offset.y = std::min(offset.y, max_y_offset);
+        offset.y = std::max(halfscreen_offset, std::min(new_pos.y, max_y_offset));
     }
     else {
         set_offsets(get_offset_x(), new_offset_y);
@@ -982,7 +980,7 @@ void DocumentView::fit_to_page_width(bool smart, bool ratio) {
     }
     else {
         int page_width = current_document->get_page_width(cp);
-        if (SAME_WIDTH && same_width_mode_first_page_width.has_value()) {
+        if (SAME_WIDTH && !two_page_mode && same_width_mode_first_page_width.has_value()) {
             page_width = same_width_mode_first_page_width.value();
         }
         int virtual_view_width = view_width;
@@ -2034,7 +2032,7 @@ VirtualPos DocumentView::document_to_virtual_pos(DocumentPos docpos) {
         VirtualRect page_virtual_rect = cached_virtual_rects[docpos.page];
 
         VirtualPos pos = page_virtual_rect.top_left();
-        if (SAME_WIDTH && same_width_mode_first_page_width.has_value()) {
+        if (SAME_WIDTH && !two_page_mode && same_width_mode_first_page_width.has_value()) {
             float pw = current_document->get_page_width(docpos.page);
             if (pw > 0.0f) {
                 float factor = static_cast<float>(same_width_mode_first_page_width.value()) / pw;
@@ -2084,7 +2082,7 @@ AbsoluteDocumentPos DocumentView::virtual_to_absolute_pos(const VirtualPos& vpos
     docpos.x = vpos.x - cached_virtual_rects[page].x0;
     docpos.y = vpos.y - cached_virtual_rects[page].y0;
     docpos.page = page;
-    if (SAME_WIDTH && same_width_mode_first_page_width.has_value() && same_width_mode_first_page_width.value() > 0) {
+    if (SAME_WIDTH && !two_page_mode && same_width_mode_first_page_width.has_value() && same_width_mode_first_page_width.value() > 0) {
         float page_width = current_document->get_page_width(page);
         if (page_width > 0.0f) {
             float factor = static_cast<float>(same_width_mode_first_page_width.value()) / page_width;

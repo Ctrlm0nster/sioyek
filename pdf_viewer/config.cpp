@@ -916,7 +916,6 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
     add_float(L"page_space_x", &PAGE_SPACE_X, FloatExtras{0.0f, 100.0f});
     add_float(L"page_space_y", &PAGE_SPACE_Y, FloatExtras{0.0f, 100.0f});
     add_float(L"menu_screen_width_ratio", &MENU_SCREEN_WDITH_RATIO, FloatExtras{0.0f, 1.0f});
-    add_float(L"menu_screen_width_ratio", &MENU_SCREEN_WDITH_RATIO, FloatExtras{0.0f, 1.0f});
     add_float(L"smooth_scroll_speed", &SMOOTH_SCROLL_SPEED, FloatExtras{0.0f, 20.0f});
     add_float(L"smooth_scroll_drag", &SMOOTH_SCROLL_DRAG, FloatExtras{10.0f, 10000.0f});
     add_float(L"gamma", &GAMMA, FloatExtras{0.0f, 1.0f});
@@ -982,7 +981,6 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
     add_bool(L"should_warn_about_user_key_override", &SHOULD_WARN_ABOUT_USER_KEY_OVERRIDE);
     add_bool(L"single_click_selects_words", &SINGLE_CLICK_SELECTS_WORDS);
     add_bool(L"allow_horizontal_drag_when_document_is_small", &ALLOW_HORIZONTAL_DRAG_WHEN_DOCUMENT_IS_SMALL);
-    add_bool(L"right_click_context_menu", &RIGHT_CLICK_CONTEXT_MENU);
     add_bool(L"use_legacy_keybinds", &USE_LEGACY_KEYBINDS);
     add_bool(L"multiline_menus", &MULTILINE_MENUS);
     add_bool(L"start_with_helper_window", &START_WITH_HELPER_WINDOW);
@@ -1137,9 +1135,9 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
         configs.push_back({ execute_command_config_string, ConfigType::String, &EXECUTE_COMMANDS[letter - 'a'], string_serializer, string_deserializer, nullptr });
     }
 
-    // for (auto& config : configs) {
-    //     config.save_value_into_default();
-    // }
+    for (auto& config : configs) {
+        config.save_value_into_default();
+    }
 
     deserialize(nullptr, default_path, auto_path, user_paths);
 }
