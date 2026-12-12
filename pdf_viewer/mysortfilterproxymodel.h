@@ -28,8 +28,8 @@ public:
     //void setFilterFixedString(const QString &pattern) override;
     bool lessThan(const QModelIndex& left, const QModelIndex& right) const;
 
-    int compute_score(QString filter_string, QString item_string) const;
-    int compute_score(fzf_pattern_t* pattern, QString item_string) const;
+    int compute_score(const QString& filter_string, const QString& item_string) const;
+    int compute_score(fzf_pattern_t* pattern, const QString& item_string) const;
     int update_scores_for_index(fzf_pattern_t* pattern, const QModelIndex& index, int col) const;
     void ensure_scores() const;
     void update_scores() const;

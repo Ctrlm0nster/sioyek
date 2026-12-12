@@ -57,7 +57,6 @@ bool MySortFilterProxyModel::filterAcceptsRow(int source_row,
 void MySortFilterProxyModel::setFilterCustom(const QString& filterString) {
     if (is_fuzzy) {
         this->filterString = filterString;
-        this->setFilterFixedString(filterString);
         ensure_scores();
         this->invalidate();
         this->sort(0);
@@ -72,6 +71,13 @@ bool MySortFilterProxyModel::lessThan(const QModelIndex& left,
 {
     if (is_fuzzy) {
         ensure_scores();
+        if (!is_tree) {
+            int lrow = left.row();
+            int rrow = right.row();
+            int left_score = (lrow >= 0 && lrow < static_cast<int>(scores.size())) ? scores[lrow] : -1;
+            int right_score = (rrow >= 0 && rrow < static_cast<int>(scores.size())) ? scores[rrow] : -1;
+            return left_score > right_score;
+        }
         auto left_it = index_map.constFind(left);
         auto right_it = index_map.constFind(right);
         int left_score = (left_it != index_map.constEnd() && left_it.value() >= 0 && left_it.value() < static_cast<int>(scores.size()))
@@ -101,13 +107,13 @@ MySortFilterProxyModel::~MySortFilterProxyModel() {
     fzf_free_slab(slab);
 }
 
-int MySortFilterProxyModel::compute_score(QString filter_string, QString item_string) const{
+int MySortFilterProxyModel::compute_score(const QString& filter_string, const QString& item_string) const{
     return static_cast<int>(rapidfuzz::fuzz::partial_ratio(filter_string.toStdWString(), item_string.toStdWString()));
 }
 
-int MySortFilterProxyModel::compute_score(fzf_pattern_t* pattern, QString item_string) const{
-    std::string item_str = item_string.toStdString();
-    return fzf_get_score(item_str.c_str(), pattern, slab);
+int MySortFilterProxyModel::compute_score(fzf_pattern_t* pattern, const QString& item_string) const{
+    QByteArray utf8 = item_string.toUtf8();
+    return fzf_get_score(utf8.constData(), pattern, slab);
 }
 
 
@@ -160,6 +166,9 @@ void MySortFilterProxyModel::update_scores() const{
         }
     }
     else {
+        scores.reserve(n_rows);
+        std::wstring filter_wstr = filterString.toStdWString();
+        rapidfuzz::fuzz::CachedPartialRatio<wchar_t> scorer(filter_wstr);
 
         if ((n_cols == 1) || (filter_column_index >= 0)) {
             int col_to_use = std::max(0, filter_column_index);
@@ -167,10 +176,8 @@ void MySortFilterProxyModel::update_scores() const{
                 QModelIndex current_index = sourceModel()->index(i, col_to_use);
 
                 QString row_data = sourceModel()->data(current_index).toString();
-                int score = compute_score(filterString, row_data);
+                int score = static_cast<int>(scorer.similarity(row_data.toStdWString()));
                 scores.push_back(score);
-                index_map[current_index] = scores.size() - 1;
-
             }
         }
         else {
@@ -179,12 +186,11 @@ void MySortFilterProxyModel::update_scores() const{
 
                 for (int col_index = 0; col_index < n_cols; col_index++) {
                     QString rowcol_data = sourceModel()->data(sourceModel()->index(i, col_index)).toString();
-                    int col_score = compute_score(filterString, rowcol_data);
+                    int col_score = static_cast<int>(scorer.similarity(rowcol_data.toStdWString()));
                     if (col_score > score) score = col_score;
                 }
 
                 scores.push_back(score);
-                index_map[sourceModel()->index(i, 0)] = scores.size() - 1;
             }
         }
     }

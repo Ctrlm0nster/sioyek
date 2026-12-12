@@ -1768,19 +1768,11 @@ std::optional<std::wstring> Document::get_reference_text_at_position(const std::
 }
 
 void get_matches(std::wstring haystack, const std::wregex& reg, std::vector<std::pair<int, int>>& indices) {
-    std::wsmatch match;
-
-    int offset = 0;
-    while (std::regex_search(haystack, match, reg)) {
-        int start_index = offset + match.position();
-        int end_index = start_index + match.length();
+    for (std::wsregex_iterator it(haystack.cbegin(), haystack.cend(), reg), end; it != end; ++it) {
+        const std::wsmatch& match = *it;
+        int start_index = static_cast<int>(match.position());
+        int end_index = start_index + static_cast<int>(match.length());
         indices.push_back(std::make_pair(start_index, end_index));
-
-        int old_length = haystack.size();
-        haystack = match.suffix();
-        int new_length = haystack.size();
-
-        offset += (old_length - new_length);
     }
 }
 
@@ -2941,24 +2933,22 @@ std::wstring Document::get_pdf_link_text(PdfLink link) {
     int page = link.source_page;
 
     std::wstring res;
-    for (int rect_index = 0; rect_index < link.rects.size(); rect_index++) {
+    if (link.rects.empty()) return res;
+    for (auto [block, line, chr] : page_iterator(page)) {
+        PagelessDocumentRect charrect = fz_rect_from_quad(chr->quad);
+        float y = (charrect.y0 + charrect.y1) / 2;
+        float x = (charrect.x0 + charrect.x1) / 2;
+        float height = charrect.y1 - charrect.y0;
 
-        PagelessDocumentRect current_link_rect = link.rects[rect_index];
+        charrect.y0 = y - height / 5;
+        charrect.y1 = y + height / 5;
+        charrect.x0 = x;
+        charrect.x1 = x;
 
-        for (auto [block, line, chr] : page_iterator(page)) {
-            PagelessDocumentRect charrect = fz_rect_from_quad(chr->quad);
-            float y = (charrect.y0 + charrect.y1) / 2;
-            float x = (charrect.x0 + charrect.x1) / 2;
-            float height = charrect.y1 - charrect.y0;
-            float width = charrect.x1 - charrect.x0;
-
-            charrect.y0 = y - height / 5;
-            charrect.y1 = y + height / 5;
-            charrect.x0 = x;
-            charrect.x1 = x;
-
+        for (const auto& current_link_rect : link.rects) {
             if (rects_intersect(charrect, current_link_rect)) {
                 res.push_back(chr->c);
+                break;
             }
         }
     }
@@ -4361,11 +4351,7 @@ std::optional<DocumentPos> Document::find_abbreviation(std::wstring abbr, std::v
 
     if (it != super_fast_search_index.end()) {
         int index = it - super_fast_search_index.begin();
-        int abbr_page = 0;
-
-        while ((abbr_page < num_pages() - 1) && super_fast_page_begin_indices[abbr_page + 1] < index) {
-            abbr_page++;
-        }
+        int abbr_page = get_page_from_character_offset(index);
 
         while (index > 0 && is_in(super_fast_search_index[index], {' ', '(', ')', '\n'})){
             index--;
@@ -4764,11 +4750,11 @@ int Document::get_page_from_character_offset(int offset){
     if (super_fast_page_begin_indices.empty()) {
         return 0;
     }
-    size_t res = 0;
-    while ((res + 1 < super_fast_page_begin_indices.size()) && (super_fast_page_begin_indices[res + 1] < offset)){
-        res++;
+    auto it = std::lower_bound(super_fast_page_begin_indices.begin(), super_fast_page_begin_indices.end(), offset);
+    if (it == super_fast_page_begin_indices.begin()) {
+        return 0;
     }
-    return static_cast<int>(res);
+    return static_cast<int>(std::prev(it) - super_fast_page_begin_indices.begin());
 }
 
 bool Document::load_extras() {

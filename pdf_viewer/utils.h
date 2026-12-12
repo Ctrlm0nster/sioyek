@@ -90,7 +90,7 @@ QStandardItemModel* get_model_from_toc(const std::vector<TocNode*>& roots, const
 // root[indices[0]][indices[1]] ... [indices[indices.size()-1]]
 TocNode* get_toc_node_from_indices(const std::vector<TocNode*>& roots, const std::vector<int>& indices);
 
-fz_stext_char* find_closest_char_to_document_point(const std::vector<fz_stext_char*> flat_chars, fz_point document_point, int* location_index);
+fz_stext_char* find_closest_char_to_document_point(const std::vector<fz_stext_char*>& flat_chars, fz_point document_point, int* location_index);
 fz_stext_line* find_closest_line_to_document_point(fz_stext_page* page, fz_point document_point, int* index);
 //void merge_selected_character_rects(const std::deque<fz_rect>& selected_character_rects, std::vector<fz_rect>& resulting_rects, bool touch_vertically = true);
 void split_key_string(std::wstring haystack, const std::wstring& needle, std::vector<std::wstring>& res);
@@ -148,7 +148,7 @@ void split_root_file(QString path, QString& out_root, QString& out_partial);
 QString expand_home_dir(QString path);
 std::vector<unsigned int> get_max_width_histogram_from_pixmap(fz_pixmap* pixmap);
 //std::vector<unsigned int> get_line_ends_from_histogram(std::vector<unsigned int> histogram);
-void get_line_begins_and_ends_from_histogram(std::vector<unsigned int> histogram, std::vector<unsigned int>& begins, std::vector<unsigned int>& ends);
+void get_line_begins_and_ends_from_histogram(const std::vector<unsigned int>& histogram, std::vector<unsigned int>& begins, std::vector<unsigned int>& ends);
 
 template<typename T>
 int find_nth_larger_element_in_sorted_list(std::vector<T> sorted_list, T value, int n) {
@@ -441,7 +441,7 @@ std::vector<fz_quad> quads_from_rects(const std::vector<R>& rects) {
 }
 bool is_bright(float color[3]);
 bool is_abbreviation(const std::wstring& txt);
-bool is_in(char c, std::vector<char> candidates);
+bool is_in(char c, std::initializer_list<char> candidates);
 bool is_doc_valid(fz_context* ctx, std::string path);
 QString get_ui_font_face_name();
 QString get_status_font_face_name();

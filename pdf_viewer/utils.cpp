@@ -650,8 +650,7 @@ void get_flat_chars_from_stext_page(fz_stext_page* stext_page, std::vector<fz_st
 }
 
 bool is_delimeter(int c) {
-    std::vector<char> delimeters = { ' ', '\n', ';', ',' };
-    return std::find(delimeters.begin(), delimeters.end(), c) != delimeters.end();
+    return c == ' ' || c == '\n' || c == ';' || c == ',';
 }
 
 float get_character_height(fz_stext_char* c) {
@@ -917,7 +916,7 @@ fz_stext_line* find_closest_line_to_document_point(fz_stext_page* page, fz_point
     return result;
 }
 
-fz_stext_char* find_closest_char_to_document_point(const std::vector<fz_stext_char*> flat_chars, fz_point document_point, int* location_index) {
+fz_stext_char* find_closest_char_to_document_point(const std::vector<fz_stext_char*>& flat_chars, fz_point document_point, int* location_index) {
     float min_distance = std::numeric_limits<float>::infinity();
     fz_stext_char* res = nullptr;
 
@@ -1250,6 +1249,8 @@ void get_text_from_flat_chars(const std::vector<fz_stext_char*>& flat_chars, std
 
     string_res.clear();
     indices.clear();
+    string_res.reserve(flat_chars.size());
+    indices.reserve(flat_chars.size());
 
     for (size_t i = 0; i < flat_chars.size(); i++) {
         fz_stext_char* ch = flat_chars[i];
@@ -1328,28 +1329,17 @@ void find_regex_matches_in_stext_page(const std::vector<fz_stext_char*>& flat_ch
 
     get_text_from_flat_chars(flat_chars, page_string, indices);
 
-    std::wsmatch match;
-
-    int offset = 0;
-    while (std::regex_search(page_string, match, regex)) {
+    for (std::wsregex_iterator it(page_string.cbegin(), page_string.cend(), regex), end; it != end; ++it) {
+        const std::wsmatch& match = *it;
         if (match.length() == 0) {
-            if (page_string.empty()) break;
-            page_string = page_string.substr(1);
-            offset += 1;
             continue;
         }
-        int start_index = offset + match.position();
-        int end_index = start_index + match.length() - 1;
+        int start_index = static_cast<int>(match.position());
+        int end_index = start_index + static_cast<int>(match.length()) - 1;
         if (start_index >= 0 && static_cast<size_t>(end_index) < indices.size()) {
             match_ranges.push_back(std::make_pair(indices[start_index], indices[end_index]));
             match_texts.push_back(match.str());
         }
-
-        int old_length = page_string.size();
-        page_string = match.suffix();
-        int new_length = page_string.size();
-
-        offset += (old_length - new_length);
     }
 }
 
@@ -1397,6 +1387,8 @@ void index_generic(const std::vector<fz_stext_char*>& flat_chars, int page_numbe
 
     std::wstring page_string;
     std::vector<std::optional<fz_rect>> page_rects;
+    page_string.reserve(flat_chars.size());
+    page_rects.reserve(flat_chars.size());
 
     for (auto ch : flat_chars) {
         page_string.push_back(ch->c);
@@ -1407,39 +1399,32 @@ void index_generic(const std::vector<fz_stext_char*>& flat_chars, int page_numbe
         }
     }
 
-    std::wregex index_dst_regex(L"(^|\n)[A-Z][a-zA-Z]{2,}\\.?[ \t]+[0-9]+(\\.[0-9]+)*");
-    //std::wregex index_dst_regex(L"(^|\n)[A-Z][a-zA-Z]{2,}[ \t]+[0-9]+(\-[0-9]+)*");
-    //std::wregex index_src_regex(L"[a-zA-Z]{3,}[ \t]+[0-9]+(\.[0-9]+)*");
-    std::wsmatch match;
+    static const std::wregex index_dst_regex(L"(^|\n)[A-Z][a-zA-Z]{2,}\\.?[ \t]+[0-9]+(\\.[0-9]+)*");
 
-
-    int offset = 0;
-    while (std::regex_search(page_string, match, index_dst_regex)) {
-
+    for (std::wsregex_iterator it(page_string.cbegin(), page_string.cend(), index_dst_regex), end; it != end; ++it) {
+        const std::wsmatch& match = *it;
         IndexedData new_data;
         new_data.page = page_number;
         std::wstring match_string = match.str();
         new_data.text = strip_string(match_string);
         new_data.y_offset = 0.0f;
 
-        int match_start_index = match.position();
-        int match_size = match_string.size();
+        int match_start_index = static_cast<int>(match.position());
+        int match_size = static_cast<int>(match_string.size());
         for (int i = 0; i < match_size; i++) {
-            int index = offset + match_start_index + i;
+            int index = match_start_index + i;
             if (page_rects[index]) {
                 new_data.y_offset = page_rects[index].value().y0;
                 break;
             }
         }
-        offset += match_start_index + match_size;
-        page_string = match.suffix();
 
-        indices.push_back(new_data);
+        indices.push_back(std::move(new_data));
     }
 }
 
 void index_equations(const std::vector<fz_stext_char*>& flat_chars, int page_number, std::map<std::wstring, std::vector<IndexedData>>& indices) {
-    std::wregex regex(L"\\([0-9]+(\\.[0-9]+)*\\)");
+    static const std::wregex regex(L"\\([0-9]+(\\.[0-9]+)*\\)");
     std::vector<std::pair<int, int>> match_ranges;
     std::vector<std::wstring> match_texts;
 
@@ -1634,6 +1619,7 @@ bool largest_contigous_ones(std::vector<int>& arr, int* start_index, int* end_in
 
 std::vector<unsigned int> get_max_width_histogram_from_pixmap(fz_pixmap* pixmap) {
     std::vector<unsigned int> res;
+    res.reserve(pixmap->h);
 
     for (int j = 0; j < pixmap->h; j++) {
         unsigned int x_value = 0;
@@ -1653,7 +1639,7 @@ std::vector<unsigned int> get_max_width_histogram_from_pixmap(fz_pixmap* pixmap)
 }
 
 template<typename T>
-float average_value(std::vector<T> values) {
+float average_value(const std::vector<T>& values) {
     T sum = 0;
     for (auto x : values) {
         sum += x;
@@ -1662,7 +1648,7 @@ float average_value(std::vector<T> values) {
 }
 
 template<typename T>
-float standard_deviation(std::vector<T> values, float average_value) {
+float standard_deviation(const std::vector<T>& values, float average_value) {
     T sum = 0;
     for (auto x : values) {
         sum += (x - average_value) * (x - average_value);
@@ -1670,8 +1656,7 @@ float standard_deviation(std::vector<T> values, float average_value) {
     return std::sqrt(static_cast<float>(sum) / values.size());
 }
 
-//std::vector<unsigned int> get_line_ends_from_histogram(std::vector<unsigned int> histogram) {
-void get_line_begins_and_ends_from_histogram(std::vector<unsigned int> histogram, std::vector<unsigned int>& res_begins, std::vector<unsigned int>& res) {
+void get_line_begins_and_ends_from_histogram(const std::vector<unsigned int>& histogram, std::vector<unsigned int>& res_begins, std::vector<unsigned int>& res) {
 
     float mean_width = average_value(histogram);
     float std = standard_deviation(histogram, mean_width);
@@ -1681,6 +1666,7 @@ void get_line_begins_and_ends_from_histogram(std::vector<unsigned int> histogram
     if (std < 0.00001f) {
         return;
     }
+    normalized_histogram.reserve(histogram.size());
 
     for (auto x : histogram) {
         normalized_histogram.push_back((x - mean_width) / std);
@@ -2239,7 +2225,7 @@ bool is_string_titlish(const std::wstring& str) {
     if (str.size() <= 5 || str.size() >= 60) {
         return false;
     }
-    std::wregex regex(L"([0-9IVXC]+\\.)+([0-9IVXC]+)*");
+    static const std::wregex regex(L"([0-9IVXC]+\\.)+([0-9IVXC]+)*");
     std::wsmatch match;
 
     std::regex_search(str, match, regex);
@@ -2489,31 +2475,20 @@ void merge_lines(
 
 int lcs(const char* X, const char* Y, int m, int n)
 {
-    //int L[m + 1][n + 1];
-    std::vector<std::vector<int>> L;
-    for (int i = 0; i < m + 1; i++) {
-        L.push_back(std::vector<int>(n + 1));
-    }
+    std::vector<int> prev(n + 1, 0);
+    std::vector<int> curr(n + 1, 0);
 
-    int i, j;
-
-    /* Following steps build L[m+1][n+1] in bottom up fashion. Note
-      that L[i][j] contains length of LCS of X[0..i-1] and Y[0..j-1] */
-    for (i = 0; i <= m; i++) {
-        for (j = 0; j <= n; j++) {
-            if (i == 0 || j == 0)
-                L[i][j] = 0;
-
-            else if (X[i - 1] == Y[j - 1])
-                L[i][j] = L[i - 1][j - 1] + 1;
-
+    for (int i = 1; i <= m; i++) {
+        for (int j = 1; j <= n; j++) {
+            if (X[i - 1] == Y[j - 1])
+                curr[j] = prev[j - 1] + 1;
             else
-                L[i][j] = std::max(L[i - 1][j], L[i][j - 1]);
+                curr[j] = std::max(prev[j], curr[j - 1]);
         }
+        std::swap(prev, curr);
     }
 
-    /* L[m][n] contains length of LCS for X[0..n-1] and Y[0..m-1] */
-    return L[m][n];
+    return prev[n];
 }
 
 bool command_requires_text(const std::wstring& command) {
@@ -3940,7 +3915,7 @@ bool is_abbreviation(const std::wstring& txt){
     return n_upper > n_lower;
 }
 
-bool is_in(char c, std::vector<char> candidates){
+bool is_in(char c, std::initializer_list<char> candidates){
     return std::find(candidates.begin(), candidates.end(), c) != candidates.end();
 }
 
