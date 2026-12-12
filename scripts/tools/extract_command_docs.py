@@ -1,10 +1,10 @@
 import os
 import sys
 import json
-import rst_to_myst
 import docutils
 import docutils.core
 
+SCRIPT_DIR = os.path.dirname(os.path.abspath(__file__))
 commands_doc_path = os.getenv("SIOYEK_DOCUMENTATION_COMMANDS_PATH")
 config_doc_path = os.getenv("SIOYEK_DOCUMENTATION_CONFIGS_PATH")
 
@@ -58,7 +58,7 @@ def get_commands_from_title(title_text):
     return commands
 
 def get_all_command_names(include_macro: bool = False):
-    command_names_file_path = "command_names.txt"
+    command_names_file_path = os.path.join(SCRIPT_DIR, "command_names.txt")
     names = []
     with open(command_names_file_path, 'r') as infile:
         for line in infile:
@@ -67,7 +67,7 @@ def get_all_command_names(include_macro: bool = False):
     return names
 
 def get_all_config_names():
-    command_names_file_path = "config_names.txt"
+    command_names_file_path = os.path.join(SCRIPT_DIR, "config_names.txt")
     names = []
     with open(command_names_file_path, 'r') as infile:
         for line in infile:
@@ -99,7 +99,10 @@ def parse_documentation_file(file_path):
     return commands, documentation_for_titles
 
 if __name__ == '__main__':
-    
+    if not commands_doc_path or not config_doc_path:
+        sys.stderr.write("SIOYEK_DOCUMENTATION_COMMANDS_PATH and SIOYEK_DOCUMENTATION_CONFIGS_PATH must be set.\n")
+        sys.exit(1)
+
     documented_commands, command_documentations = parse_documentation_file(commands_doc_path)
     documented_configs, config_documentations = parse_documentation_file(config_doc_path)
 
@@ -110,44 +113,59 @@ if __name__ == '__main__':
     all_documented_configs = sum(documented_configs, [])
     all_configs = get_all_config_names()
     all_configs_translated = [translate_command_name(x) for x in all_configs]
-    
+
     if len(sys.argv) > 1:
         mode = sys.argv[1]
-        if mode == "command":
+        if mode in ("command", "config"):
+            if len(sys.argv) < 3:
+                sys.stderr.write("Usage: extract_command_docs.py <command|config> <all|documented|undocumented|get|export> [arg]\n")
+                sys.exit(1)
             arg = sys.argv[2]
-            if arg == 'all':
-                for command in all_commands:
-                    print(command)
-            if arg == 'documented':
-                for command in all_documented_commands:
-                    print(command)
-            if arg == 'undocumented':
-                undocumenteds = list(set(all_commands_translated) - set(all_documented_commands))
-                for undocumented_command in undocumenteds:
-                    print(undocumented_command)
-            if arg == "get":
-                command_name = sys.argv[3]
-                print(get_doc_for_command(documented_commands, command_documentations, command_name))
-            if arg == "export":
-                dest_file = sys.argv[3]
-                export_documentation(documented_commands, command_documentations, dest_file)
-        if mode == "config":
-            arg = sys.argv[2]
-            if arg == 'all':
-                for config in all_configs:
-                    print(config)
-            if arg =='documneted':
-                for config in all_documented_configs:
-                    print(config)
-            if arg == 'undocumented':
-                undocumenteds = list(set(all_configs_translated) - set(all_documented_configs))
-                for undocumented_config in undocumenteds:
-                    print(undocumented_config)
-            if arg == 'get':
-                config_name = sys.argv[3]
-                print(get_doc_for_command(documented_configs, config_documentations, config_name))
-            if arg == "export":
-                dest_file = sys.argv[3]
-                export_documentation(documented_configs, config_documentations, dest_file, translate=True)
-        if mode == "debug":
+            if mode == "command":
+                if arg == 'all':
+                    for command in all_commands:
+                        print(command)
+                elif arg == 'documented':
+                    for command in all_documented_commands:
+                        print(command)
+                elif arg == 'undocumented':
+                    undocumenteds = list(set(all_commands_translated) - set(all_documented_commands))
+                    for undocumented_command in undocumenteds:
+                        print(undocumented_command)
+                elif arg == "get":
+                    if len(sys.argv) < 4:
+                        sys.stderr.write("Missing command name.\n")
+                        sys.exit(1)
+                    command_name = sys.argv[3]
+                    print(get_doc_for_command(documented_commands, command_documentations, command_name))
+                elif arg == "export":
+                    if len(sys.argv) < 4:
+                        sys.stderr.write("Missing destination file.\n")
+                        sys.exit(1)
+                    dest_file = sys.argv[3]
+                    export_documentation(documented_commands, command_documentations, dest_file)
+            elif mode == "config":
+                if arg == 'all':
+                    for config in all_configs:
+                        print(config)
+                elif arg == 'documented':
+                    for config in all_documented_configs:
+                        print(config)
+                elif arg == 'undocumented':
+                    undocumenteds = list(set(all_configs_translated) - set(all_documented_configs))
+                    for undocumented_config in undocumenteds:
+                        print(undocumented_config)
+                elif arg == 'get':
+                    if len(sys.argv) < 4:
+                        sys.stderr.write("Missing config name.\n")
+                        sys.exit(1)
+                    config_name = sys.argv[3]
+                    print(get_doc_for_command(documented_configs, config_documentations, config_name))
+                elif arg == "export":
+                    if len(sys.argv) < 4:
+                        sys.stderr.write("Missing destination file.\n")
+                        sys.exit(1)
+                    dest_file = sys.argv[3]
+                    export_documentation(documented_configs, config_documentations, dest_file, translate=True)
+        elif mode == "debug":
             pass

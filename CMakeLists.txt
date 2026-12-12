@@ -102,6 +102,10 @@ math(EXPR SIOYEK_QT_API_VERSION
   OUTPUT_FORMAT HEXADECIMAL)
 target_compile_definitions(sioyek PRIVATE QT_DISABLE_DEPRECATED_UP_TO=${SIOYEK_QT_API_VERSION})
 
+find_package(ZLIB REQUIRED)
+find_package(HarfBuzz REQUIRED)
+find_package(SQLite3 REQUIRED)
+
 target_include_directories(sioyek PRIVATE 
     pdf_viewer 
     mupdf/include
@@ -124,9 +128,6 @@ target_sources(sioyek PUBLIC
       pdf_viewer/synctex/synctex_parser_utils.c pdf_viewer/synctex/synctex_parser_utils.h
 )
 
-find_package(ZLIB REQUIRED)
-find_package(HarfBuzz REQUIRED)
-find_package(SQLite3 REQUIRED)
 if(TARGET SQLite3::SQLite3)
   set(SIOYEK_SQLITE_TARGET SQLite3::SQLite3)
 else()
