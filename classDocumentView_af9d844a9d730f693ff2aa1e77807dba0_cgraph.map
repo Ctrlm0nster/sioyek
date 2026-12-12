@@ -1,0 +1,26 @@
+<map id="DocumentView::document_to_virtual_pos" name="DocumentView::document_to_virtual_pos">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,234,199,274"/>
+<area shape="rect" id="Node000002" href="$classDocumentView.html#ac800f6c72307254fbdfd362151182e18" title=" " alt="" coords="268,113,421,153"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="130,232,182,197,245,162,262,155,264,160,248,167,185,202,133,236"/>
+<area shape="rect" id="Node000003" href="$classDocumentView.html#a7b048cd2f1648153050b1d124c1ea679" title=" " alt="" coords="263,177,426,217"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="187,231,249,216,250,222,188,237"/>
+<area shape="rect" id="Node000006" href="$classDocument.html#a9bfa001954e6981ee2cf08f5e1f042f2" title="Get the physical width of a specific page in points." alt="" coords="523,234,680,274"/>
+<area shape="poly" id="edge8_Node000001_Node000006" title=" " alt="" coords="199,251,509,251,509,257,199,257"/>
+<area shape="rect" id="Node000009" href="$structDocumentPos.html#a3b3b747bb52554fd9dac8992308e4c63" title=" " alt="" coords="247,292,443,317"/>
+<area shape="poly" id="edge9_Node000001_Node000009" title=" " alt="" coords="199,271,270,287,269,292,198,277"/>
+<area shape="rect" id="Node000012" href="$structEnhancedRect.html#a2f9b9a7752abd1b699a5693c1632775d" title=" " alt="" coords="259,341,430,367"/>
+<area shape="poly" id="edge12_Node000001_Node000012" title=" " alt="" coords="137,272,188,300,248,328,270,335,268,340,246,332,186,305,135,277"/>
+<area shape="rect" id="Node000004" href="$classDocument.html#ad2048d0f289faeb7f0b40321bc5447d4" title=" " alt="" coords="491,5,712,31"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="425,174,441,163,453,148,459,134,463,103,468,72,475,56,489,41,497,35,500,40,492,45,480,59,473,73,469,104,464,135,457,151,444,167,428,179"/>
+<area shape="rect" id="Node000005" href="$classDocument.html#a81ed14e7ce10f1da72821d48bebae3de" title="Get the physical height of a specific page in points." alt="" coords="523,55,680,95"/>
+<area shape="poly" id="edge4_Node000003_Node000005" title=" " alt="" coords="420,174,441,163,456,149,464,134,473,120,489,105,508,95,511,99,492,110,477,123,469,137,460,152,444,167,422,179"/>
+<area shape="poly" id="edge5_Node000003_Node000006" title=" " alt="" coords="427,212,510,231,509,236,425,217"/>
+<area shape="rect" id="Node000007" href="$classDocument.html#affeb52c635bb9acbb3fed4eb12a7101d" title=" " alt="" coords="523,119,680,159"/>
+<area shape="poly" id="edge6_Node000003_Node000007" title=" " alt="" coords="425,176,509,157,510,162,427,181"/>
+<area shape="rect" id="Node000008" href="$classDocument.html#a2f79df9ddd1b39e93b5dfb1dbef13ec3" title="Get total number of pages in the document." alt="" coords="515,184,687,209"/>
+<area shape="poly" id="edge7_Node000003_Node000008" title=" " alt="" coords="426,194,502,194,502,199,426,199"/>
+<area shape="rect" id="Node000010" href="$classDocument.html#a66caf693ee3c3c8ca06881d325325c1f" title=" " alt="" coords="520,298,683,338"/>
+<area shape="poly" id="edge10_Node000009_Node000010" title=" " alt="" coords="443,307,506,310,506,316,443,312"/>
+<area shape="rect" id="Node000011" href="$classDocument.html#aa8809fa0693369d107b7820c53b4e06d" title=" " alt="" coords="760,298,923,338"/>
+<area shape="poly" id="edge11_Node000010_Node000011" title=" " alt="" coords="683,315,746,315,746,321,683,321"/>
+</map>
