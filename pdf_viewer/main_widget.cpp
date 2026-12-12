@@ -10423,17 +10423,19 @@ QString MainWidget::run_macro_on_main_thread(QString macro_string, bool wait_for
     bool is_done = false;
     std::wstring result;
     if (wait_for_result) {
-        QMetaObject::invokeMethod(target,
+        std::shared_ptr<std::atomic<bool>> target_alive = target->alive_flag;
+        bool queued = QMetaObject::invokeMethod(target,
             "execute_macro_and_return_result",
             Qt::QueuedConnection,
             Q_ARG(QString, macro_string),
             Q_ARG(bool*, &is_done),
             Q_ARG(std::wstring*, &result)
         );
-        while (!is_done) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        };
-        return QString::fromStdWString(result);
+        if (!queued) return "";
+        while (!is_done && target_alive->load()) {
+            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        }
+        return is_done ? QString::fromStdWString(result) : "";
     }
     else {
         QMetaObject::invokeMethod(target,
