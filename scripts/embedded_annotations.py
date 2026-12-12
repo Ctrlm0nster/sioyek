@@ -30,23 +30,22 @@ ADD_BOOKMARKS_TO_SIOYEK = False
 PATH_TO_SIOYEK = 'sioyek'
 
 def add_bookmark(doc_path, page_number, location, text):
-	doc = fitz.open(doc_path)
-	page = doc.loadPage(page_number)
-	page.addTextAnnot(location, text)
-	doc.saveIncr()
-	doc.close()
+	with fitz.open(doc_path) as doc:
+		page = doc.load_page(page_number)
+		page.add_text_annot(location, text)
+		doc.save(doc_path, incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
 	if ADD_BOOKMARKS_TO_SIOYEK:
 		subprocess.run([PATH_TO_SIOYEK, '--execute-command', 'add_bookmark','--execute-command-data', text])
 		subprocess.run([PATH_TO_SIOYEK, '--execute-command', 'reload'])
 
 
 def add_highlight(doc_path, page_number, text):
-	doc = fitz.open(doc_path)
-	page = doc.loadPage(page_number)
-	quads = page.searchFor(text, flags=fitz.TEXT_PRESERVE_WHITESPACE, hit_max=50)
-	page.addHighlightAnnot(quads)
-	doc.saveIncr()
-	doc.close()
+	with fitz.open(doc_path) as doc:
+		page = doc.load_page(page_number)
+		quads = page.search_for(text, flags=fitz.TEXT_PRESERVE_WHITESPACE, hit_max=50)
+		if quads:
+			page.add_highlight_annot(quads)
+			doc.save(doc_path, incremental=True, encryption=fitz.PDF_ENCRYPT_KEEP)
 
 if __name__ == '__main__':
 	if sys.argv[1] == 'bookmark':

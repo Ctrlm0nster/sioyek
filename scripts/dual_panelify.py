@@ -6,6 +6,7 @@ new_command _dual_panelify python /path/to/dual_panelify.py "%{sioyek_path}" "%{
 now you can execute _dual_panelify command using sioyek's command window.
 '''
 
+import os
 import sys
 import random
 import subprocess
@@ -13,29 +14,30 @@ import datetime
 import fitz
 import numpy as np
 
-from PyPDF2 import PdfWriter, PdfReader, PageObject
+from PyPDF2 import PdfWriter, PdfReader, PageObject, Transformation
 
 UPDATE_EVERY_SECONDS = 3
 
 def first_and_last_nonzero(arr):
     first_index = -1
-    last_index=-1
+    last_index = -1
     index = 0
 
-    while arr[index] == 0 and index < arr.size:
+    while index < arr.size and arr[index] == 0:
         index += 1
-    
+
     if index < arr.size:
-        first_index = index-1
-    
+        first_index = max(0, index - 1)
+
     index = arr.size - 1
-    while arr[index] == 0 and index >= 0:
+    while index >= 0 and arr[index] == 0:
         index -= 1
-    last_index = index + 1
+    if index >= 0:
+        last_index = min(arr.size, index + 1)
     return first_index, last_index
 
 def get_pixmap_bounding_box(pixmap):
-    pixmap_np = np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(pixmap.height, pixmap.width, 3).mean(axis=2)
+    pixmap_np = np.frombuffer(pixmap.samples, dtype=np.uint8).reshape(pixmap.height, pixmap.width, pixmap.n).mean(axis=2)
 
     vertical_hist = 255 - pixmap_np.sum(axis=0)
     vertical_hist_copy = vertical_hist.copy()
@@ -57,12 +59,14 @@ def rect_union(rect1, rect2):
     return fitz.Rect(min(rect1.x0, rect2.x0), min(rect1.y0, rect2.y0), max(rect1.x1, rect2.x1), max(rect1.y1, rect2.y1))
 
 def get_document_cropbox(doc):
-    pages = [random.randint(0, doc.page_count-1) for _ in range(5)]
+    if doc.page_count <= 0:
+        return fitz.Rect(0, 0, 0, 0)
+    pages = [random.randint(0, doc.page_count - 1) for _ in range(5)]
     boxes = []
 
     for i in pages:
         page = doc.load_page(i)
-        pixmap = page.get_pixmap()
+        pixmap = page.get_pixmap(alpha=False, colorspace=fitz.csRGB)
         boxes.append(get_pixmap_bounding_box(pixmap))
     
     res = boxes[0]
@@ -76,39 +80,45 @@ if __name__ == '__main__':
     sioyek_path = sys.argv[1]
     single_panel_file_path = sys.argv[2]
 
-    dual_panel_file_path = single_panel_file_path.replace('.pdf', '_dual_panel.pdf')
+    base_path, ext = os.path.splitext(single_panel_file_path)
+    dual_panel_file_path = f"{base_path}_dual_panel{ext or '.pdf'}"
 
     pdf_reader = PdfReader(single_panel_file_path)
     pdf_writer = PdfWriter()
 
-    doc = fitz.open(single_panel_file_path)
-    cropbox = get_document_cropbox(doc)
+    with fitz.open(single_panel_file_path) as doc:
+        cropbox = get_document_cropbox(doc)
 
-    for i in range(pdf_reader.numPages // 2):
+    num_pages = len(pdf_reader.pages)
+    for i in range(num_pages // 2):
         if (datetime.datetime.now() - last_update_time).seconds > UPDATE_EVERY_SECONDS:
             last_update_time = datetime.datetime.now()
-            subprocess.run([sioyek_path, '--execute-command', 'set_status_string', '--execute-command-data', 'Dual panelifying {} / {}'.format((i+1) * 2, pdf_reader.numPages)])
+            subprocess.run([sioyek_path, '--execute-command', 'set_status_string', '--execute-command-data', 'Dual panelifying {} / {}'.format((i + 1) * 2, num_pages)])
 
-        page1 = pdf_reader.getPage(2 * i)
-        page2 = pdf_reader.getPage(2 * i+1)
+        page1 = pdf_reader.pages[2 * i]
+        page2 = pdf_reader.pages[2 * i + 1]
 
-        original_width1 = page1.mediaBox.width
-        original_width2 = page2.mediaBox.width
+        page1_height = float(page1.mediabox.height)
+        page2_height = float(page2.mediabox.height)
+        page1_ll = (cropbox.x0, max(0.0, page1_height - cropbox.y1))
+        page1_ur = (cropbox.x1, max(0.0, page1_height - cropbox.y0))
+        page2_ll = (cropbox.x0, max(0.0, page2_height - cropbox.y1))
+        page2_ur = (cropbox.x1, max(0.0, page2_height - cropbox.y0))
 
-        page1.mediaBox.setLowerLeft(cropbox.bottom_left)
-        page1.mediaBox.setUpperRight(cropbox.top_right)
-        page2.mediaBox.setLowerLeft(cropbox.bottom_left)
-        page2.mediaBox.setUpperRight(cropbox.top_right)
+        page1.mediabox.lower_left = page1_ll
+        page1.mediabox.upper_right = page1_ur
+        page2.mediabox.lower_left = page2_ll
+        page2.mediabox.upper_right = page2_ur
 
-        total_width = original_width1 + page2.mediaBox.width
-        total_height = -max([page1.mediaBox.height, page2.mediaBox.height])
-        new_page = PageObject.createBlankPage(None, total_width, total_height)
-        new_page.mergePage(page1)
-        new_page.mergeTranslatedPage(page2, page1.mediaBox.width, 0)
+        total_width = float(page1.mediabox.width) + float(page2.mediabox.width)
+        total_height = max(float(page1.mediabox.height), float(page2.mediabox.height))
+        new_page = PageObject.create_blank_page(None, total_width, total_height)
+        new_page.merge_page(page1)
+        new_page.merge_transformed_page(page2, Transformation().translate(float(page1.mediabox.width), 0))
         pdf_writer.add_page(new_page)
-    
-    if pdf_reader.numPages % 2 == 1:
-        pdf_writer.add_page(pdf_reader.getPage(pdf_reader.numPages - 1))
+
+    if num_pages % 2 == 1:
+        pdf_writer.add_page(pdf_reader.pages[num_pages - 1])
 
     subprocess.run([sioyek_path, '--execute-command', 'set_status_string', '--execute-command-data', 'Writing new file to disk'])
     with open(dual_panel_file_path, 'wb') as f:

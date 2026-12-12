@@ -18,9 +18,10 @@ def merge_rects(rects):
     y_threshold = abs(rects[0].y1 - rects[0].y0) * 0.3
 
     def extend_last_rect(new_rect):
+        resulting_rects[-1].x0 = min(resulting_rects[-1].x0, new_rect.x0)
         resulting_rects[-1].x1 = max(resulting_rects[-1].x1, new_rect.x1)
         resulting_rects[-1].y0 = min(resulting_rects[-1].y0, new_rect.y0)
-        resulting_rects[-1].y1 = min(resulting_rects[-1].y1, new_rect.y1)
+        resulting_rects[-1].y1 = max(resulting_rects[-1].y1, new_rect.y1)
 
     for rect in rects[1:]:
         if abs(rect.y0 - resulting_rects[-1].y0) < y_threshold:
@@ -611,8 +612,10 @@ class Sioyek:
         return Document(path, self)
     
     def close(self):
-        self.local_database.close()
-        self.shared_database.close()
+        if self.local_database is not None:
+            self.local_database.close()
+        if self.shared_database is not None:
+            self.shared_database.close()
 
 @dataclass
 class DocumentPos:
@@ -678,8 +681,10 @@ class Document:
         
 
     def absolute_to_document_y(self, offset_y):
+        if not self.page_heights:
+            return (0, offset_y)
         page = 0
-        while offset_y > self.page_heights[page]:
+        while page < len(self.page_heights) - 1 and offset_y > self.page_heights[page]:
             offset_y -= self.page_heights[page]
             page += 1
         return (page, offset_y)
@@ -721,6 +726,8 @@ class Document:
         page = self.get_page(docpos.page)
         # quads = page.search_for(highlight.text, flags=fitz.TEXT_PRESERVE_WHITESPACE, hit_max=50)
         quads = self.get_best_selection_rects(docpos.page, highlight.text, merge=True)
+        if not quads:
+            return
 
         annot = page.add_highlight_annot(quads)
         if colormap is not None:
@@ -809,7 +816,7 @@ class Document:
 
             additional_string = word_text
 
-            if word_text[-1] != '\n':
+            if not word_text or word_text[-1] != '\n':
                 additional_string += ' '
             
             resulting_string += additional_string
@@ -857,9 +864,7 @@ class Document:
             match = regex.search('(' + regex.escape(text) + '){e<=' + str(num_errors) +'}', page_text)
             if match:
                 match_begin, match_end = match.span()
-                # print('match: ')
-                # print(page_text[match_begin + 1: match_end+1])
-                rects = page_rects[match_begin + 1: match_end+1]
+                rects = page_rects[match_begin:match_end]
                 return list(dict.fromkeys(rects))
             else:
                 return []

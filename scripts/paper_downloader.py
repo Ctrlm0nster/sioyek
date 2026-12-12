@@ -29,7 +29,7 @@ import fitz
 from habanero import Crossref
 
 def log(file_name, text):
-    with open(file_name, 'a') as f:
+    with open(file_name, 'a', encoding='utf-8') as f:
         f.write(str(text) + '\n')
 
 def show_status(string):
@@ -59,9 +59,10 @@ def clean_paper_name(paper_name):
     return paper_name
 
 def is_file_a_paper_with_name(file_name, paper_name):
-    doc = fitz.open(file_name)
-    page_text = doc.get_page_text(0)
-    doc.close()
+    with fitz.open(file_name) as doc:
+        if doc.page_count <= 0:
+            return False
+        page_text = doc.get_page_text(0)
     if regex.search('(' + regex.escape(paper_name) + '){e<=6}', page_text, flags=regex.IGNORECASE):
         return True
     return False
@@ -93,14 +94,14 @@ class ListingDiff():
 def get_cached_doi_map():
     json_path = get_papers_folder_path() / 'doi_map.json'
     if os.path.exists(json_path):
-        with open(json_path, 'r') as infile:
+        with open(json_path, 'r', encoding='utf-8') as infile:
             return json.load(infile)
     else:
         return dict()
 
 def write_cache_doi_map(doi_map):
     json_path = get_papers_folder_path() / 'doi_map.json'
-    with open(json_path, 'w') as outfile:
+    with open(json_path, 'w', encoding='utf-8') as outfile:
         json.dump(doi_map, outfile)
 
 
@@ -117,9 +118,10 @@ def get_papers_folder_path():
 def get_doi_with_name(paper_name):
     crossref = Crossref()
     response = crossref.works(query=paper_name)
-    if len(response['message']['items']) == 0:
+    items = response.get('message', {}).get('items', [])
+    if len(items) == 0:
         return None
-    return response['message']['items'][0]['DOI']
+    return items[0].get('DOI')
 
 def download_paper_with_doi(doi_string, paper_name, doi_map):
     download_dir = get_papers_folder_path()
@@ -170,7 +172,7 @@ if __name__ == '__main__':
 
     show_status('finding doi ...')
     try:
-        doi = get_doi_with_name(sys.argv[2])
+        doi = get_doi_with_name(paper_name)
         if doi:
             # show_status('downloading doi: {}'.format(doi))
             file_name = get_paper_file_name_with_doi_and_name(doi, paper_name)

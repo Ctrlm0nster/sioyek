@@ -36,7 +36,10 @@ def roll_encoding(encoding):
     new_encoding = torch.clone(encoding)
     num_rows = encoding.shape[0]
     for i in range(num_rows):
-        roll_amount = int(len(encoding[i]) - encoding[i].nonzero().max()-1)
+        nonzero = encoding[i].nonzero()
+        if nonzero.numel() == 0:
+            continue
+        roll_amount = int(len(encoding[i]) - nonzero.max() - 1)
         new_encoding[i] = encoding[i].roll(roll_amount)
     return new_encoding
 
@@ -73,8 +76,8 @@ def batch_predictor_cuda(texts, batch_size=250):
     res = []
     for batch in q(batchify(texts, batch_size)):
         # predict only one character ahead
-        max_length = max([len(x) for x in texts]) + 1
         encoded, _ = encode(batch)
+        max_length = encoded.shape[1] + 1
         encoded = roll_encoding(encoded)
         generated = model.generate(encoded.to(device), max_length=max_length)
         decoded = decode(generated)
@@ -143,18 +146,18 @@ def get_mask_from_text(text, refine=True, fill=True, context_size=49):
     return create_result_string(refined_imasks)
 
 if __name__ == '__main__':
-    device = torch.device('cuda')
+    device = torch.device('cuda' if torch.cuda.is_available() else 'cpu')
     model = ReformerModelWithLMHead.from_pretrained("google/reformer-enwik8").to(device)
 
     app = Flask(__name__)
 
     @app.route('/', methods=['POST', 'GET'])
     def handle_text_mask():
-        text = request.values.get('text')
-        page = request.values.get('page')
-        should_refine = int(request.values.get('refine'))
-        should_fill = int(request.values.get('fill'))
-        context_size = int(request.values.get('context_size'))
+        text = request.values.get('text') or ''
+        page = request.values.get('page', '')
+        should_refine = int(request.values.get('refine', 1))
+        should_fill = int(request.values.get('fill', 1))
+        context_size = int(request.values.get('context_size', 49))
         
         refined_imask =  get_mask_from_text(f'{text}', should_refine, should_fill, context_size)
         print('-' * 80)

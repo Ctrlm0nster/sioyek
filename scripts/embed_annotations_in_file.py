@@ -30,14 +30,22 @@ colormap = {'a': (0.94, 0.64, 1.00),
 }
 
 if __name__ == '__main__':
+    if len(sys.argv) < 5:
+        sys.stderr.write("Usage: embed_annotations_in_file.py <sioyek_path> <local_db> <shared_db> <file_path>\n")
+        sys.exit(1)
+
     SIOYEK_PATH = sys.argv[1]
     LOCAL_DATABASE_PATH = sys.argv[2]
     SHARED_DATABASE_PATH = sys.argv[3]
     FILE_PATH = sys.argv[4]
 
     sioyek = Sioyek(SIOYEK_PATH, LOCAL_DATABASE_PATH, SHARED_DATABASE_PATH)
-    document = sioyek.get_document(FILE_PATH)
-    document.embed_new_annotations(save=True, colormap=colormap)
-    document.close()
+    document = None
+    try:
+        document = sioyek.get_document(FILE_PATH)
+        document.embed_new_annotations(save=True, colormap=colormap)
+    finally:
+        if document is not None:
+            document.close()
+        sioyek.close()
     sioyek.reload()
-    sioyek.close()
