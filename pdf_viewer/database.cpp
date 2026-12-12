@@ -52,6 +52,7 @@ static int id_callback(void* res_vector, int argc, char** argv, char** col_name)
 
     if (argc != 1) {
         std::cerr << "Error in file " << __FILE__ << " " << "Line: " << __LINE__ << std::endl;
+        return 0;
     }
 
     res->push_back(atoi(safe_cstr(argv[0])));
@@ -64,6 +65,7 @@ static int opened_book_callback(void* res_vector, int argc, char** argv, char** 
 
     if (argc != 3) {
         std::cerr << "Error in file " << __FILE__ << " " << "Line: " << __LINE__ << std::endl;
+        return 0;
     }
 
     float zoom_level = atof(safe_cstr(argv[0]));
@@ -80,6 +82,7 @@ static int prev_doc_callback(void* res_vector, int argc, char** argv, char** col
 
     if (argc != 1) {
         std::cerr << "Error in file " << __FILE__ << " " << "Line: " << __LINE__ << std::endl;
+        return 0;
     }
 
     res->push_back(utf8_decode(safe_cstr(argv[0])));
@@ -742,7 +745,7 @@ bool DatabaseManager::insert_mark(
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     std::wstringstream ss;
-    if (!offset_x.has_value()) {
+    if (!offset_x.has_value() || !zoom_level.has_value()) {
         ss << "INSERT INTO marks (document_path, symbol, offset_y, uuid, creation_time, modification_time) VALUES ('" << esc(document_path) << "', '" << esc(symbol) << "', " << offset_y << ", '" << esc(uuid) << "', CURRENT_TIMESTAMP, CURRENT_TIMESTAMP);";
     }
     else {
@@ -1013,7 +1016,7 @@ bool DatabaseManager::update_mark(const std::string& document_path, char symbol,
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
 
     std::wstringstream ss;
-    if (!offset_x.has_value()) {
+    if (!offset_x.has_value() || !zoom_level.has_value()) {
         ss << "UPDATE marks set offset_y=" << offset_y << ", modification_time=CURRENT_TIMESTAMP where document_path='" << esc(document_path) << "' AND symbol='" << esc(symbol) << "';";
     }
     else {

@@ -1332,6 +1332,7 @@ MainWidget::MainWidget(fz_context* mupdf_context,
 }
 
 MainWidget::~MainWidget() {
+    *alive_flag = false;
     if (is_reading) {
         is_reading = false;
         get_tts()->stop();
@@ -10504,13 +10505,18 @@ void MainWidget::run_javascript_command(std::wstring javascript_code, std::optio
     }
 
     if (is_async) {
-        QPointer<MainWidget> self(this);
-        std::thread ext_thread = std::thread([self, content]() {
-            if (!self) return;
-            QJSEngine* engine = self->take_js_engine(true);
+        std::shared_ptr<std::atomic<bool>> alive = alive_flag;
+        MainWidget* raw_self = this;
+        std::thread ext_thread = std::thread([alive, raw_self, content]() {
+            if (!alive->load()) return;
+            QJSEngine* engine = raw_self->take_js_engine(true);
             auto res = engine->evaluate(content);
-            if (self) {
-                self->release_async_js_engine(engine);
+            if (alive->load()) {
+                raw_self->release_async_js_engine(engine);
+            }
+            else {
+                engine->collectGarbage();
+                delete engine;
             }
             });
         ext_thread.detach();

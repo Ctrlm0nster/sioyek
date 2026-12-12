@@ -433,10 +433,10 @@ void vec_n_serializer(void* vec_n_pointer, std::wstringstream& stream) {
 void* rect_deserializer(std::wstringstream& stream, void* res_, bool* changed) {
     assert(res_ != nullptr);
     UIRect* res = (UIRect*)res_;
-    UIRect prev_value = *res;
     if (res == nullptr) {
-        res = new UIRect;
+        return nullptr;
     }
+    UIRect prev_value = *res;
     stream >> res->enabled >> res->left >> res->right >> res->top >> res->bottom;
     if (changed) {
         UIRect new_value = *res;
@@ -471,15 +471,14 @@ template<int N, typename T>
 void* vec_n_deserializer(std::wstringstream& stream, void* res_, bool* changed) {
     assert(res_ != nullptr);
     T* res = (T*)res_;
+    if (res == nullptr) {
+        return nullptr;
+    }
     T prev_value[N];
     for (int i = 0; i < N; i++) {
         prev_value[i] = *(res + i);
     }
 
-    if (res == nullptr) {
-        res = new T[N];
-        assert(false); // this should not happen
-    }
     for (int i = 0; i < N; i++) {
         stream >> *(res + i);
     }
@@ -496,15 +495,14 @@ void* colorn_deserializer(std::wstringstream& stream, void* res_, bool* changed)
 
     assert(res_ != nullptr);
     float* res = (float*)res_;
+    if (res == nullptr) {
+        return nullptr;
+    }
     float prev_value[N];
     for (int i = 0; i < N; i++) {
         prev_value[i] = *(res + i);
     }
 
-    if (res == nullptr) {
-        res = new float[N];
-        assert(false); // this should not happen
-    }
     while (std::isspace(stream.peek())) {
         stream.ignore();
     }
@@ -1435,7 +1433,7 @@ ConfigModel::ConfigModel(std::vector<Config>* configs, QObject* parent) : QAbstr
 }
 
 int ConfigModel::rowCount(const QModelIndex& parent) const {
-    return configs->size();
+    return configs ? static_cast<int>(configs->size()) : 0;
 }
 
 int ConfigModel::columnCount(const QModelIndex& parent) const {
@@ -1445,7 +1443,7 @@ QVariant ConfigModel::data(const QModelIndex& index, int role) const {
     if (role == Qt::DisplayRole) {
         int col = index.column();
         int row = index.row();
-        if (col < 0 || row < 0) {
+        if (!configs || !index.isValid() || col < 0 || row < 0 || row >= static_cast<int>(configs->size())) {
             //return QAbstractTableModel::data(index, role);
             return QVariant::fromValue(QString(""));
         }

@@ -431,6 +431,7 @@ public:
     std::vector<QJSEngine*> available_async_engines;
     std::mutex available_engine_mutex;
     int num_js_engines = 0;
+    std::shared_ptr<std::atomic<bool>> alive_flag = std::make_shared<std::atomic<bool>>(true);
 
     bool main_document_view_has_document();
     std::optional<std::string> get_last_opened_file_checksum();
