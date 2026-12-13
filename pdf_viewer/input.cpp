@@ -7685,10 +7685,11 @@ void CommandManager::handle_new_javascript_command(std::wstring command_name_, J
         }
 }
 
-std::unique_ptr<Command> CommandManager::get_command_with_name(MainWidget* w, std::string name) {
+std::unique_ptr<Command> CommandManager::get_command_with_name(MainWidget* w, const std::string& name) {
 
-    if (new_commands.find(name) != new_commands.end()) {
-        return new_commands[name](w);
+    auto it = new_commands.find(name);
+    if (it != new_commands.end()) {
+        return it->second(w);
     }
     return nullptr;
 }
@@ -7796,29 +7797,32 @@ InputParseTreeNode parse_token(std::wstring token) {
         }
         else {
 
-            std::map<std::wstring, Qt::Key> keymap_temp = {
-                {L"up", Qt::Key::Key_Up},
-                {L"down", Qt::Key::Key_Down},
-                {L"left", Qt::Key::Key_Left},
-                {L"right", Qt::Key::Key_Right},
-                {L"backspace", Qt::Key::Key_Backspace},
-                {L"space", Qt::Key::Key_Space},
-                {L"pageup", Qt::Key::Key_PageUp},
-                {L"pagedown", Qt::Key::Key_PageDown},
-                {L"home", Qt::Key::Key_Home},
-                {L"end", Qt::Key::Key_End},
-                {L"pagedown", Qt::Key::Key_End},
-                {L"tab", Qt::Key::Key_Tab},
-                {L"return", Qt::Key::Key_Return},
-            };
-            std::map<std::wstring, Qt::Key> keymap;
+            static const std::unordered_map<std::wstring, Qt::Key> keymap = []() {
+                const std::pair<std::wstring, Qt::Key> entries[] = {
+                    {L"up", Qt::Key::Key_Up},
+                    {L"down", Qt::Key::Key_Down},
+                    {L"left", Qt::Key::Key_Left},
+                    {L"right", Qt::Key::Key_Right},
+                    {L"backspace", Qt::Key::Key_Backspace},
+                    {L"space", Qt::Key::Key_Space},
+                    {L"pageup", Qt::Key::Key_PageUp},
+                    {L"pagedown", Qt::Key::Key_PageDown},
+                    {L"home", Qt::Key::Key_Home},
+                    {L"end", Qt::Key::Key_End},
+                    {L"tab", Qt::Key::Key_Tab},
+                    {L"return", Qt::Key::Key_Return},
+                };
+                std::unordered_map<std::wstring, Qt::Key> m;
+                m.reserve(std::size(entries) * 2);
+                for (const auto& item : entries) {
+                    m[item.first] = item.second;
+                    m[L"<" + item.first + L">"] = item.second;
+                }
+                return m;
+            }();
 
-            for (auto item : keymap_temp) {
-                keymap[item.first] = item.second;
-                keymap[L"<" + item.first + L">"] = item.second;
-            }
-
-            res.command = keymap[command_string];
+            auto it = keymap.find(command_string);
+            res.command = (it != keymap.end()) ? it->second : 0;
         }
 
     }
@@ -8149,12 +8153,15 @@ std::unique_ptr<Command> InputHandler::get_menu_command(MainWidget* w, QKeyEvent
 int InputHandler::get_event_key(QKeyEvent* key_event, bool* shift_pressed, bool* control_pressed, bool* command_pressed, bool* alt_pressed) {
     int key = 0;
     if (!USE_LEGACY_KEYBINDS) {
-        std::vector<QString> special_texts = { "\b", "\u007F", "\t", " ", "\r", "\n" };
-        if (((key_event->key() >= 'A') && (key_event->key() <= 'Z')) || ((key_event->text().size() > 0) &&
-            (std::find(special_texts.begin(), special_texts.end(), key_event->text()) == special_texts.end()))) {
+        static const QString special_texts[] = { "\b", "\u007F", "\t", " ", "\r", "\n" };
+        const QString event_text = key_event->text();
+        if (((key_event->key() >= 'A') && (key_event->key() <= 'Z')) || ((event_text.size() > 0) &&
+            (std::find(std::begin(special_texts), std::end(special_texts), event_text) == std::end(special_texts)))) {
             if (!(*control_pressed) && !(*alt_pressed) && !(*command_pressed)) {
-                std::wstring text = key_event->text().toStdWString();
-                key = key_event->text().toStdWString()[0];
+                std::wstring text = event_text.toStdWString();
+                if (!text.empty()) {
+                    key = text[0];
+                }
             }
             else {
                 auto text = key_event->text();
@@ -8299,7 +8306,7 @@ std::unordered_map<std::string, std::vector<std::string>> InputHandler::get_comm
     return res;
 }
 
-void InputHandler::get_commands_with_current_prefix_helper(InputParseTreeNode* node, std::vector<InputParseTreeNode*> prefix, std::unordered_map<std::string, std::vector<std::string>>& map) const {
+void InputHandler::get_commands_with_current_prefix_helper(InputParseTreeNode* node, std::vector<InputParseTreeNode*>& prefix, std::unordered_map<std::string, std::vector<std::string>>& map) const {
     for (size_t i = 0; i < node->children.size(); i++) {
         prefix.push_back(node->children[i]);
         if (node->children[i]->is_final){
@@ -8339,7 +8346,7 @@ bool InputHandler::is_on_final_or_root_node() const {
 
 void InputHandler::add_command_key_mappings(InputParseTreeNode* thisroot,
     std::unordered_map<std::string, std::vector<std::string>>& map,
-    std::vector<InputParseTreeNode*> prefix) const {
+    std::vector<InputParseTreeNode*>& prefix) const {
 
     if (thisroot->is_final) {
         if (thisroot->name_.size() == 1) {
@@ -8363,7 +8370,7 @@ void InputHandler::add_command_key_mappings(InputParseTreeNode* thisroot,
 
 std::string InputHandler::get_key_name_from_key_code(int key_code) const {
     std::string result;
-    std::map<int, std::string> keymap = {
+    static const std::unordered_map<int, std::string> keymap = {
         {Qt::Key::Key_Up, "up"},
         {Qt::Key::Key_Down, "down"},
         {Qt::Key::Key_Left, "left"},
@@ -8383,8 +8390,9 @@ std::string InputHandler::get_key_name_from_key_code(int key_code) const {
         result.push_back(key_code);
         return result;
     }
-    else if (keymap.find(key_code) != keymap.end()) {
-        return "<" + keymap[key_code] + ">";
+    auto it = keymap.find(key_code);
+    if (it != keymap.end()) {
+        return "<" + it->second + ">";
     }
     else if ((key_code >= Qt::Key::Key_F1) && (key_code <= Qt::Key::Key_F35)) {
         int f_number = 1 + (key_code - Qt::Key::Key_F1);

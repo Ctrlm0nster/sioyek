@@ -1324,19 +1324,23 @@ void DatabaseManager::upgrade_database_hashes() {
     std::vector<std::wstring> prev_doc_paths;
     select_opened_books_path_values(prev_doc_paths);
 
+    sqlite3_exec(global_db, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+    if (local_db && local_db != global_db) {
+        sqlite3_exec(local_db, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+    }
+
     for (const auto& doc_path : prev_doc_paths) {
         std::string checksum = checksummer.get_checksum(doc_path);
         if (checksum.size() > 0) {
             std::wstring uchecksum = utf8_decode(checksum);
             insert_document_hash(doc_path, checksum);
-
-            //update_mark_path(local_db, doc_path, uchecksum);
-            //update_bookmark_path(local_db, doc_path, uchecksum);
-            //update_highlight_path(local_db, doc_path, uchecksum);
-            //update_portal_path(local_db, doc_path, uchecksum);
-            //update_opened_book_path(local_db, doc_path, uchecksum);
         }
     }
+
+    if (local_db && local_db != global_db) {
+        sqlite3_exec(local_db, "COMMIT;", nullptr, nullptr, nullptr);
+    }
+    sqlite3_exec(global_db, "COMMIT;", nullptr, nullptr, nullptr);
 }
 
 void DatabaseManager::split_database(const std::wstring& local_database_path, const std::wstring& global_database_path, bool was_using_hashes) {
@@ -1420,6 +1424,10 @@ void DatabaseManager::split_database(const std::wstring& local_database_path, co
 
     // ---------------------- IMPORT PREVIOUS DATA ----------------------------
     create_tables();
+    sqlite3_exec(global_db, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+    if (local_db && local_db != global_db) {
+        sqlite3_exec(local_db, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+    }
     for (const auto& [path, hash] : path_hash) {
         insert_document_hash(path, utf8_encode(hash));
     }
@@ -1496,6 +1504,10 @@ void DatabaseManager::split_database(const std::wstring& local_database_path, co
         }
     }
     set_version();
+    if (local_db && local_db != global_db) {
+        sqlite3_exec(local_db, "COMMIT;", nullptr, nullptr, nullptr);
+    }
+    sqlite3_exec(global_db, "COMMIT;", nullptr, nullptr, nullptr);
 
 }
 
@@ -1610,6 +1622,11 @@ void DatabaseManager::import_json(std::wstring json_file_path, CachedChecksummer
 
     //std::vector<JsonDocumentData> imported_documents;
 
+    sqlite3_exec(global_db, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+    if (local_db && local_db != global_db) {
+        sqlite3_exec(local_db, "BEGIN IMMEDIATE;", nullptr, nullptr, nullptr);
+    }
+
     for (int i = 0; i < documents_json_array.size(); i++) {
 
         QJsonObject current_json_doc = documents_json_array.at(i).toObject();
@@ -1710,6 +1727,10 @@ void DatabaseManager::import_json(std::wstring json_file_path, CachedChecksummer
         }
 
     }
+    if (local_db && local_db != global_db) {
+        sqlite3_exec(local_db, "COMMIT;", nullptr, nullptr, nullptr);
+    }
+    sqlite3_exec(global_db, "COMMIT;", nullptr, nullptr, nullptr);
 }
 
 std::string create_select_query(std::string table_name,

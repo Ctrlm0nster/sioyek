@@ -98,7 +98,7 @@ public:
     std::unordered_map<QString, QString> command_required_prefixes;
 
     CommandManager(ConfigManager* config_manager);
-    std::unique_ptr<Command> get_command_with_name(MainWidget* w, std::string name);
+    std::unique_ptr<Command> get_command_with_name(MainWidget* w, const std::string& name);
     std::unique_ptr<Command> create_macro_command(MainWidget* w, std::string name, std::wstring macro_string);
     QStringList get_all_command_names();
     void handle_new_javascript_command(std::wstring command_name, JsCommandInfo command_files_pair, bool is_async);
@@ -160,8 +160,8 @@ private:
     std::string get_key_string_from_tree_node_sequence(const std::vector<InputParseTreeNode*> seq) const;
     std::string get_key_name_from_key_code(int key_code) const;
 
-    void add_command_key_mappings(InputParseTreeNode* root, std::unordered_map<std::string, std::vector<std::string>>& map, std::vector<InputParseTreeNode*> prefix) const;
-    void get_commands_with_current_prefix_helper(InputParseTreeNode* node, std::vector<InputParseTreeNode*> prefix, std::unordered_map<std::string, std::vector<std::string>>& map) const;
+    void add_command_key_mappings(InputParseTreeNode* root, std::unordered_map<std::string, std::vector<std::string>>& map, std::vector<InputParseTreeNode*>& prefix) const;
+    void get_commands_with_current_prefix_helper(InputParseTreeNode* node, std::vector<InputParseTreeNode*>& prefix, std::unordered_map<std::string, std::vector<std::string>>& map) const;
 public:
     //char create_link_sumbol = 0;
     //char create_bookmark_symbol = 0;

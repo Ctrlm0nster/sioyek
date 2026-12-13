@@ -537,9 +537,10 @@ void* Config::get_value() {
     return value;
 }
 
-Config* ConfigManager::get_mut_config_with_name(std::wstring config_name) {
-    for (auto& it : configs) {
-        if (it.name == config_name) return &it;
+Config* ConfigManager::get_mut_config_with_name(const std::wstring& config_name) {
+    auto it = config_name_index.find(config_name);
+    if (it != config_name_index.end()) {
+        return &configs[it->second];
     }
     return nullptr;
 }
@@ -1135,8 +1136,10 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
         configs.push_back({ execute_command_config_string, ConfigType::String, &EXECUTE_COMMANDS[letter - 'a'], string_serializer, string_deserializer, nullptr });
     }
 
-    for (auto& config : configs) {
-        config.save_value_into_default();
+    config_name_index.reserve(configs.size());
+    for (size_t i = 0; i < configs.size(); i++) {
+        configs[i].save_value_into_default();
+        config_name_index.emplace(configs[i].name, i);
     }
 
     deserialize(nullptr, default_path, auto_path, user_paths);
@@ -1193,7 +1196,7 @@ void ConfigManager::serialize(const Path& path) {
 
     std::wofstream file = open_wofstream(path.get_path());
 
-    for (auto it : configs) {
+    for (auto& it : configs) {
 
         if (it.is_empty_string()) {
             continue;
@@ -1403,7 +1406,7 @@ std::vector<Path> ConfigManager::get_all_user_config_files() {
     return  res;
 }
 
-std::vector<Config> ConfigManager::get_configs() {
+const std::vector<Config>& ConfigManager::get_configs() {
     return configs;
 }
 

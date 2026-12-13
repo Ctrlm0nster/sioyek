@@ -101,12 +101,13 @@ struct Config {
 class ConfigManager {
 
     std::vector<Config> configs;
+    std::unordered_map<std::wstring, size_t> config_name_index;
 
 
     std::vector<Path> user_config_paths;
 
 public:
-    Config* get_mut_config_with_name(std::wstring config_name);
+    Config* get_mut_config_with_name(const std::wstring& config_name);
 
     ConfigManager(const Path& default_path, const Path& auto_path, const std::vector<Path>& user_paths);
     void serialize(const Path& path);
@@ -128,7 +129,7 @@ public:
     }
     std::optional<Path> get_or_create_user_config_file();
     std::vector<Path> get_all_user_config_files();
-    std::vector<Config> get_configs();
+    const std::vector<Config>& get_configs();
     std::vector<Config>* get_configs_ptr();
     bool deserialize_config(std::string config_name, std::wstring config_value);
     void restore_defaults_in_memory();
