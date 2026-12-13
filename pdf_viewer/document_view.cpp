@@ -1984,6 +1984,29 @@ std::vector<int> DocumentView::get_visible_highlight_indices() {
 
     std::vector<int> res;
 
+    if (fast_coordinates() && zoom_level > 0.0f && view_height > 0) {
+        const float half_span_y = static_cast<float>(view_height) / (2.0f * zoom_level) + 4.0f / zoom_level + 1.0f;
+        const std::vector<int> candidates = get_document()->query_highlight_indices_in_y_range(
+            offset.y - half_span_y, offset.y + half_span_y);
+
+        for (int i : candidates) {
+            NormalizedWindowPos selection_begin_window_pos = absolute_to_window_pos(
+                { highlights[i].selection_begin.x, highlights[i].selection_begin.y }
+            );
+            NormalizedWindowPos selection_end_window_pos = absolute_to_window_pos(
+                { highlights[i].selection_end.x, highlights[i].selection_end.y }
+            );
+
+            if (selection_begin_window_pos.y > selection_end_window_pos.y) {
+                std::swap(selection_begin_window_pos.y, selection_end_window_pos.y);
+            }
+            if (range_intersects(selection_begin_window_pos.y, selection_end_window_pos.y, -1.0f, 1.0f)) {
+                res.push_back(i);
+            }
+        }
+        return res;
+    }
+
     for (size_t i = 0; i < highlights.size(); i++) {
 
         NormalizedWindowPos selection_begin_window_pos = absolute_to_window_pos(

@@ -159,6 +159,7 @@ void Document::load_document_metadata_from_db() {
     marks.clear();
     bookmarks.clear();
     highlights.clear();
+    invalidate_highlight_y_index();
     portals.clear();
     portals.clear();
 
@@ -168,6 +169,7 @@ void Document::load_document_metadata_from_db() {
         db_manager->select_mark(checksum, marks);
         db_manager->select_bookmark(checksum, bookmarks);
         db_manager->select_highlight(checksum, highlights);
+        invalidate_highlight_y_index();
         db_manager->select_links(checksum, portals);
         should_reload_annotations = false;
     }
@@ -178,6 +180,7 @@ void Document::load_document_metadata_from_db() {
                 db_manager->select_mark(checksum, marks);
                 db_manager->select_bookmark(checksum, bookmarks);
                 db_manager->select_highlight(checksum, highlights);
+                invalidate_highlight_y_index();
                 db_manager->select_links(checksum, portals);
             }
             // we already have a document with the same hash so there might be
@@ -334,6 +337,7 @@ std::string Document::add_highlight(const std::wstring& annot, AbsoluteDocumentP
         highlight.type,
         utf8_decode(highlight.uuid))) {
         highlights.push_back(highlight);
+        invalidate_highlight_y_index();
         is_annotations_dirty = true;
     }
 
@@ -361,6 +365,7 @@ std::string Document::add_highlight(const std::wstring& desc,
     highlight.update_creation_time();
 
     highlights.push_back(highlight);
+    invalidate_highlight_y_index();
     db_manager->insert_highlight(
         get_checksum(),
         desc,
@@ -478,6 +483,7 @@ void Document::delete_highlight_with_index(int index) {
 
     db_manager->delete_highlight(highlight_to_delete.uuid);
     highlights.erase(highlights.begin() + index);
+    invalidate_highlight_y_index();
     is_annotations_dirty = true;
 }
 
@@ -565,6 +571,70 @@ std::vector<Portal> Document::get_sorted_portals() const {
 
 const std::vector<Highlight>& Document::get_highlights() const {
     return highlights;
+}
+
+void Document::invalidate_highlight_y_index() const {
+    highlight_y_index_dirty = true;
+}
+
+void Document::rebuild_highlight_y_index() const {
+    constexpr size_t kBlockSize = 32;
+    highlight_y_index.clear();
+    highlight_y_index.reserve(highlights.size());
+    for (size_t i = 0; i < highlights.size(); ++i) {
+        const auto [min_y, max_y] = std::minmax(highlights[i].selection_begin.y, highlights[i].selection_end.y);
+        highlight_y_index.push_back({min_y, max_y, static_cast<int>(i)});
+    }
+    std::sort(highlight_y_index.begin(), highlight_y_index.end(),
+              [](const HighlightYEntry& a, const HighlightYEntry& b) {
+                  if (a.min_y != b.min_y) return a.min_y < b.min_y;
+                  return a.index < b.index;
+              });
+    const size_t num_blocks = (highlight_y_index.size() + kBlockSize - 1) / kBlockSize;
+    highlight_block_max_y.assign(num_blocks, -std::numeric_limits<float>::infinity());
+    for (size_t b = 0; b < num_blocks; ++b) {
+        const size_t begin = b * kBlockSize;
+        const size_t end = std::min(highlight_y_index.size(), begin + kBlockSize);
+        float max_end_y = highlight_y_index[begin].max_y;
+        for (size_t j = begin + 1; j < end; ++j) {
+            max_end_y = std::max(max_end_y, highlight_y_index[j].max_y);
+        }
+        highlight_block_max_y[b] = max_end_y;
+    }
+    highlight_y_index_dirty = false;
+}
+
+std::vector<int> Document::query_highlight_indices_in_y_range(float min_y, float max_y) const {
+    constexpr size_t kBlockSize = 32;
+    if (highlight_y_index_dirty || highlight_y_index.size() != highlights.size()) {
+        rebuild_highlight_y_index();
+    }
+    std::vector<int> res;
+    if (highlight_y_index.empty()) {
+        return res;
+    }
+    const auto upper = std::upper_bound(
+        highlight_y_index.begin(),
+        highlight_y_index.end(),
+        max_y,
+        [](float target_y, const HighlightYEntry& entry) { return target_y < entry.min_y; });
+    const size_t limit = static_cast<size_t>(upper - highlight_y_index.begin());
+    const size_t num_blocks = (limit + kBlockSize - 1) / kBlockSize;
+    for (size_t b = 0; b < num_blocks; ++b) {
+        if (highlight_block_max_y[b] < min_y) {
+            continue;
+        }
+        const size_t begin = b * kBlockSize;
+        const size_t end = std::min(limit, begin + kBlockSize);
+        for (size_t j = begin; j < end; ++j) {
+            const HighlightYEntry& entry = highlight_y_index[j];
+            if (entry.max_y >= min_y && entry.min_y <= max_y) {
+                res.push_back(entry.index);
+            }
+        }
+    }
+    std::sort(res.begin(), res.end());
+    return res;
 }
 
 const std::vector<Highlight> Document::get_highlights_of_type(char type) const {
@@ -3803,6 +3873,7 @@ void Document::load_annotations(bool sync) {
                 if (dynamic_cast<Highlight*>(updated_annotations[i])) {
                     highlights[highlight_index_map[updated_annotations[i]->uuid]] = *dynamic_cast<Highlight*>(updated_annotations[i]);
                     fill_index_highlight_rects(highlight_index_map[updated_annotations[i]->uuid]);
+                    invalidate_highlight_y_index();
                 }
 
                 if (dynamic_cast<Mark*>(updated_annotations[i])) {
@@ -3827,6 +3898,7 @@ void Document::load_annotations(bool sync) {
                 if (dynamic_cast<Highlight*>(new_annotations[i])) {
                     highlights.push_back(*dynamic_cast<Highlight*>(new_annotations[i]));
                     fill_index_highlight_rects(highlights.size() - 1);
+                    invalidate_highlight_y_index();
                 }
 
                 if (dynamic_cast<Mark*>(new_annotations[i])) {
@@ -3845,6 +3917,7 @@ void Document::load_annotations(bool sync) {
             }
             bookmarks = file_bookmarks;
             highlights = file_highlights;
+            invalidate_highlight_y_index();
             marks = file_marks;
             portals = file_portals;
 

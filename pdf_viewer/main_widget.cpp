@@ -273,6 +273,7 @@ const int MAX_SCROLLBAR = 10000;
 extern int RELOAD_INTERVAL_MILISECONDS;
 
 const unsigned int INTERVAL_TIME = 200;
+const unsigned int SMOOTH_SCROLL_INTERVAL_TIME = 16;
 
 
 MainWidget* get_window_with_window_id(int window_id) {
@@ -550,7 +551,7 @@ void MainWidget::handle_selection_mouse_edge_scrolling(QMouseEvent* mouse_event)
     bool are_we_above_the_window = mapFromGlobal(mouse_event->globalPosition().toPoint()).y() < 30;
     bool are_we_below_the_window = mapFromGlobal(mouse_event->globalPosition().toPoint()).y() > main_window_height - 30;
     if (are_we_above_the_window){
-        validation_interval_timer->setInterval(0);
+        enable_smooth_validation_interval();
         set_fixed_velocity(SMOOTH_MOVE_MAX_VELOCITY, 0);
         if (!is_mouse_edge_scrolling){
             movement_timer.start();
@@ -560,7 +561,7 @@ void MainWidget::handle_selection_mouse_edge_scrolling(QMouseEvent* mouse_event)
 
     }
     else if (are_we_below_the_window){
-        validation_interval_timer->setInterval(0);
+        enable_smooth_validation_interval();
         set_fixed_velocity(-SMOOTH_MOVE_MAX_VELOCITY, 0);
         if (!is_mouse_edge_scrolling){
             movement_timer.start();
@@ -1207,8 +1208,11 @@ MainWidget::MainWidget(fz_context* mupdf_context,
             }
         }
         if (!PERIODIC_COMMANDS.empty()){
-            QStringList periodic_commands = QString::fromStdWString(PERIODIC_COMMANDS).split(";");
-            for (const auto& cmd : periodic_commands) {
+            if (PERIODIC_COMMANDS != cached_periodic_commands_source) {
+                cached_periodic_commands_source = PERIODIC_COMMANDS;
+                cached_periodic_commands = QString::fromStdWString(PERIODIC_COMMANDS).split(";");
+            }
+            for (const auto& cmd : cached_periodic_commands) {
                 execute_macro_if_enabled(cmd.toStdWString());
             }
         }
@@ -1332,6 +1336,23 @@ MainWidget::MainWidget(fz_context* mupdf_context,
 
 MainWidget::~MainWidget() {
     *alive_flag = false;
+    {
+        std::lock_guard<std::mutex> lock(available_engine_mutex);
+        shutting_down_js_engines = true;
+    }
+    available_engine_cv.notify_all();
+    {
+        std::vector<std::weak_ptr<CommandCompletionState>> macro_waits;
+        {
+            std::lock_guard<std::mutex> lock(macro_wait_mutex);
+            macro_waits.swap(pending_macro_waits);
+        }
+        for (const auto& weak_state : macro_waits) {
+            if (auto state = weak_state.lock()) {
+                state->cancel();
+            }
+        }
+    }
     if (is_reading) {
         is_reading = false;
         get_tts()->stop();
@@ -1749,7 +1770,7 @@ void MainWidget::validate_render() {
         }
 
         if (!is_moving()) {
-            validation_interval_timer->setInterval(INTERVAL_TIME);
+            restore_validation_interval();
         }
 
     }
@@ -2516,7 +2537,7 @@ void MainWidget::handle_left_click(WindowPos click_pos, bool down, bool is_shift
                 velocity_x = -vel.x();
                 velocity_y = vel.y();
                 if (is_moving()) {
-                    validation_interval_timer->setInterval(0);
+                    enable_smooth_validation_interval();
                 }
                 movement_timer.start();
             }
@@ -6567,10 +6588,10 @@ void MainWidget::handle_toggle_smooth_scroll_mode() {
 
     if (smooth_scroll_mode) {
         smooth_scroll_timer.start();
-        validation_interval_timer->setInterval(16);
+        enable_smooth_validation_interval();
     }
     else {
-        validation_interval_timer->setInterval(INTERVAL_TIME);
+        restore_validation_interval();
     }
 }
 
@@ -9524,18 +9545,19 @@ QJSEngine* MainWidget::take_js_engine(bool async) {
         return sync_js_engine;
 
     }
-    available_engine_mutex.lock();
+    std::unique_lock<std::mutex> lock(available_engine_mutex);
+    available_engine_cv.wait(lock, [this]() {
+        return shutting_down_js_engines || !alive_flag->load() ||
+               num_js_engines <= 4 || !available_async_engines.empty();
+    });
 
-    while (num_js_engines > 4 && (available_async_engines.size() == 0)) {
-        available_engine_mutex.unlock();
-        std::this_thread::sleep_for(std::chrono::milliseconds(100));
-        available_engine_mutex.lock();
+    if (shutting_down_js_engines || !alive_flag->load()) {
+        return nullptr;
     }
 
     if (available_async_engines.size() > 0) {
         auto res = available_async_engines.back();
         available_async_engines.pop_back();
-        available_engine_mutex.unlock();
         return res;
     }
 
@@ -9543,7 +9565,7 @@ QJSEngine* MainWidget::take_js_engine(bool async) {
     js_engine->installExtensions(QJSEngine::ConsoleExtension);
     num_js_engines++;
 
-    available_engine_mutex.unlock();
+    lock.unlock();
 
     QJSValue sioyek_object = js_engine->newQObject(this);
     js_engine->setObjectOwnership(this, QJSEngine::CppOwnership);
@@ -9554,8 +9576,11 @@ QJSEngine* MainWidget::take_js_engine(bool async) {
 }
 
 void MainWidget::release_async_js_engine(QJSEngine* engine) {
-    std::lock_guard guard(available_engine_mutex);
-    available_async_engines.push_back(engine);
+    {
+        std::lock_guard guard(available_engine_mutex);
+        available_async_engines.push_back(engine);
+    }
+    available_engine_cv.notify_one();
 }
 
 QJSValue MainWidget::export_javascript_api(QJSEngine& engine, bool is_async){
@@ -10427,22 +10452,26 @@ QString MainWidget::run_macro_on_main_thread(QString macro_string, bool wait_for
         if (target == nullptr) return "";
     }
 
-    bool is_done = false;
-    std::wstring result;
     if (wait_for_result) {
         std::shared_ptr<std::atomic<bool>> target_alive = target->alive_flag;
-        bool queued = QMetaObject::invokeMethod(target,
-            "execute_macro_and_return_result",
-            Qt::QueuedConnection,
-            Q_ARG(QString, macro_string),
-            Q_ARG(bool*, &is_done),
-            Q_ARG(std::wstring*, &result)
-        );
-        if (!queued) return "";
-        while (!is_done && target_alive->load()) {
-            std::this_thread::sleep_for(std::chrono::milliseconds(50));
+        auto state = std::make_shared<CommandCompletionState>();
+        {
+            std::lock_guard<std::mutex> lock(target->macro_wait_mutex);
+            target->pending_macro_waits.erase(
+                std::remove_if(target->pending_macro_waits.begin(), target->pending_macro_waits.end(),
+                               [](const std::weak_ptr<CommandCompletionState>& w) { return w.expired(); }),
+                target->pending_macro_waits.end());
+            target->pending_macro_waits.push_back(state);
         }
-        return is_done ? QString::fromStdWString(result) : "";
+        bool queued = QMetaObject::invokeMethod(target, [target, macro_string, state]() {
+            target->execute_macro_with_state(macro_string, state);
+        }, Qt::QueuedConnection);
+        if (!queued) return "";
+        std::unique_lock<std::mutex> lock(state->mtx);
+        state->cv.wait(lock, [&]() {
+            return state->is_done || state->cancelled || !target_alive->load();
+        });
+        return state->is_done ? QString::fromStdWString(state->result) : "";
     }
     else {
         QMetaObject::invokeMethod(target,
@@ -10548,6 +10577,21 @@ void MainWidget::execute_macro_and_return_result(QString macro_string, bool* is_
 
 }
 
+void MainWidget::execute_macro_with_state(QString macro_string, const std::shared_ptr<CommandCompletionState>& state) {
+    std::unique_ptr<Command> command = command_manager->create_macro_command(this, "", macro_string.toStdWString());
+    if (state) {
+        command->set_completion_state(state);
+    }
+
+    if (is_macro_command_enabled(command.get())) {
+        handle_command_types(std::move(command), 0);
+        invalidate_render();
+    }
+    else if (state) {
+        state->finish();
+    }
+}
+
 void MainWidget::run_javascript_command(std::wstring javascript_code, std::optional<std::wstring> entry_point, bool is_async){
 
     QString content = QString::fromStdWString(javascript_code);
@@ -10561,6 +10605,7 @@ void MainWidget::run_javascript_command(std::wstring javascript_code, std::optio
         std::thread ext_thread = std::thread([alive, raw_self, content]() {
             if (!alive->load()) return;
             QJSEngine* engine = raw_self->take_js_engine(true);
+            if (!engine) return;
             auto res = engine->evaluate(content);
             if (alive->load()) {
                 raw_self->release_async_js_engine(engine);
@@ -10574,6 +10619,7 @@ void MainWidget::run_javascript_command(std::wstring javascript_code, std::optio
     }
     else {
         QJSEngine* engine = take_js_engine(false);
+        if (!engine) return;
         QStringList stack_trace;
         auto res = engine->evaluate(content, QString(), 1, &stack_trace);
         //release_js_engine(engine);
@@ -11224,7 +11270,7 @@ void MainWidget::handle_move_smooth_horizontal_hold(bool left) {
         velocity_x += (max_velocity - velocity_x) / 5.0f;
     }
 
-    validation_interval_timer->setInterval(0);
+    enable_smooth_validation_interval();
     movement_timer.start();
 }
 
@@ -11239,7 +11285,7 @@ void MainWidget::handle_move_smooth_hold(bool down) {
         velocity_y += (max_velocity - velocity_y) / 5.0f;
     }
 
-    validation_interval_timer->setInterval(0);
+    enable_smooth_validation_interval();
     movement_timer.start();
 }
 
@@ -11257,7 +11303,19 @@ void MainWidget::handle_toggle_two_page_mode() {
 
 
 void MainWidget::ensure_zero_interval_timer(){
-    validation_interval_timer->setInterval(INTERVAL_TIME);
+    restore_validation_interval();
+}
+
+void MainWidget::enable_smooth_validation_interval() {
+    if (validation_interval_timer != nullptr) {
+        validation_interval_timer->setInterval(SMOOTH_SCROLL_INTERVAL_TIME);
+    }
+}
+
+void MainWidget::restore_validation_interval() {
+    if (validation_interval_timer != nullptr) {
+        validation_interval_timer->setInterval(smooth_scroll_mode ? SMOOTH_SCROLL_INTERVAL_TIME : INTERVAL_TIME);
+    }
 }
 
 
@@ -11393,9 +11451,7 @@ void MainWidget::set_fixed_velocity(float vel_y, float vel_x, std::optional<floa
     if (vel_y == 0 && vel_x == 0) {
         is_velocity_fixed = false;
         smooth_y_move_amount = {};
-        if (validation_interval_timer->interval() == 0){
-            validation_interval_timer->setInterval(INTERVAL_TIME);
-        }
+        restore_validation_interval();
     }
 }
 

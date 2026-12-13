@@ -2,6 +2,7 @@
 #include <iostream>
 #include "utils.h"
 #include <qdatetime.h>
+#include <QThread>
 #include <algorithm>
 #include <pthread.h>
 
@@ -29,7 +30,6 @@ num_threads(num_threads)
 
     // this interval must be less than cache invalidation time
     garbage_collect_timer.setInterval(1000);
-    garbage_collect_timer.start();
 
     for (int i = 0; i < num_threads; i++) {
         thread_busy_status.push_back(false);
@@ -37,6 +37,7 @@ num_threads(num_threads)
     QObject::connect(&garbage_collect_timer, &QTimer::timeout, [&]() {
         delete_old_pages();
         });
+    QObject::connect(this, &PdfRenderer::render_advance, this, &PdfRenderer::update_gc_timer_state, Qt::QueuedConnection);
 }
 
 fz_context* PdfRenderer::init_context() {
@@ -260,9 +261,11 @@ RenderHandle PdfRenderer::find_rendered_page(const std::wstring& path, int page,
         RenderHandle closest_texture = 0;
         int closest_width = -1;
         int closest_height = -1;
+        bool has_excess_cached = false;
 
         {
             std::lock_guard lock(cached_response_mutex);
+            has_excess_cached = cached_responses.size() > cache_capacity_entries();
             for (size_t i = 0; i < cached_responses.size(); ++i) {
                 auto& cached_resp = cached_responses[i];
                 if (cached_resp.pending) continue;
@@ -299,6 +302,10 @@ RenderHandle PdfRenderer::find_rendered_page(const std::wstring& path, int page,
                     }
                 }
             }
+        }
+
+        if (has_excess_cached && !garbage_collect_timer.isActive() && QThread::currentThread() == thread()) {
+            garbage_collect_timer.start();
         }
 
         if (upload_pixmap != nullptr) {
@@ -368,8 +375,7 @@ void PdfRenderer::delete_old_pages(bool force_all, bool invalidate_all) {
         cached_response_times.push_back(now - cached_responses[i].last_access_time);
     }
 
-    const size_t N = static_cast<size_t>(std::max(0, num_cached_pages)) *
-                     std::max(1, NUM_V_SLICES) * std::max(1, NUM_H_SLICES);
+    const size_t N = cache_capacity_entries();
 
     if (invalidate_all || force_all) {
         cancel_speculative_requests();
@@ -426,7 +432,17 @@ void PdfRenderer::delete_old_pages(bool force_all, bool invalidate_all) {
         }
         cached_responses.pop_back();
     }
+    const bool has_excess_cached = cached_responses.size() > N;
     cached_response_mutex.unlock();
+
+    if (QThread::currentThread() == thread()) {
+        if (has_excess_cached && !garbage_collect_timer.isActive()) {
+            garbage_collect_timer.start();
+        }
+        else if (!has_excess_cached && garbage_collect_timer.isActive()) {
+            garbage_collect_timer.stop();
+        }
+    }
 
     if (!to_drop.empty()) {
         {
@@ -1009,6 +1025,30 @@ void PdfRenderer::debug() {
     cached_response_mutex.unlock();
 }
 
+size_t PdfRenderer::cache_capacity_entries() const {
+    return static_cast<size_t>(std::max(0, num_cached_pages)) *
+           static_cast<size_t>(std::max(1, NUM_V_SLICES)) *
+           static_cast<size_t>(std::max(1, NUM_H_SLICES));
+}
+
+void PdfRenderer::update_gc_timer_state() {
+    if (QThread::currentThread() != thread()) {
+        return;
+    }
+    bool has_excess_cached = false;
+    {
+        std::lock_guard lock(cached_response_mutex);
+        has_excess_cached = cached_responses.size() > cache_capacity_entries();
+    }
+    if (has_excess_cached && !garbage_collect_timer.isActive()) {
+        garbage_collect_timer.start();
+    }
+    else if (!has_excess_cached && garbage_collect_timer.isActive()) {
+        garbage_collect_timer.stop();
+    }
+}
+
 void PdfRenderer::set_num_cached_pages(int n_cached_pages) {
     num_cached_pages = n_cached_pages;
+    update_gc_timer_state();
 }

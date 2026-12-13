@@ -180,6 +180,17 @@ private:
     bool should_render_annotations = true;
     bool should_reload_annotations = false;
 
+    struct HighlightYEntry {
+        float min_y;
+        float max_y;
+        int index;
+    };
+    mutable bool highlight_y_index_dirty = true;
+    mutable std::vector<HighlightYEntry> highlight_y_index;
+    mutable std::vector<float> highlight_block_max_y;
+    void invalidate_highlight_y_index() const;
+    void rebuild_highlight_y_index() const;
+
     QDateTime last_update_time;
     CachedChecksummer* checksummer;
 
@@ -265,6 +276,7 @@ public:
     std::vector<BookMark> get_sorted_bookmarks() const;
     std::vector<Portal> get_sorted_portals() const;
     const std::vector<Highlight>& get_highlights() const;
+    std::vector<int> query_highlight_indices_in_y_range(float min_y, float max_y) const;
     int get_highlight_index_with_uuid(std::string uuid);
     int get_bookmark_index_with_uuid(std::string uuid);
     const std::vector<Highlight> get_highlights_of_type(char type) const;

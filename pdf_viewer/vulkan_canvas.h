@@ -94,6 +94,11 @@ public:
      */
     ~VulkanCanvas() override;
 
+    /**
+     * @brief Find the tight opaque bounding box of a 32-bit RGBA/Premultiplied overlay QImage.
+     */
+    static QRect findOverlayOpaqueBounds(const QImage& overlay);
+
 protected:
     /**
      * @brief Initialize QRhi pipelines, texture samplers, and SPIR-V shader state.

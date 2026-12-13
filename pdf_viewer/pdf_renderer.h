@@ -220,6 +220,8 @@ class PdfRenderer : public QObject {
     void delete_old_pixmaps(int thread_index, fz_context* mupdf_context);
     void queue_pixmap_drop(int thread_index, fz_pixmap* pixmap);
     bool should_cancel_search();
+    size_t cache_capacity_entries() const;
+    void update_gc_timer_state();
     void run(int thread_index);
     void run_search(int thread_index);
 

@@ -7,6 +7,7 @@
 #include <QDebug>
 #include <algorithm>
 #include <array>
+#include <cstdint>
 #include <cstring>
 #include <limits>
 #include <map>
@@ -402,6 +403,97 @@ QPainter* VulkanCanvas::overlayPainter() {
     return impl->painter.get();
 }
 
+namespace {
+constexpr quint32 kOverlayAlphaMask = Q_BYTE_ORDER == Q_LITTLE_ENDIAN ? 0xff000000u : 0x000000ffu;
+constexpr quint64 kOverlayAlphaMask64 = (quint64(kOverlayAlphaMask) << 32) | quint64(kOverlayAlphaMask);
+
+int findFirstOpaquePixel(const quint32* row, int start_x, int end_x) {
+    int x = start_x;
+    while (x < end_x && (reinterpret_cast<std::uintptr_t>(row + x) & 7u) != 0) {
+        if (row[x] & kOverlayAlphaMask) return x;
+        ++x;
+    }
+    while (x + 2 <= end_x) {
+        quint64 pair = 0;
+        std::memcpy(&pair, row + x, sizeof(pair));
+        if (pair & kOverlayAlphaMask64) {
+            return (row[x] & kOverlayAlphaMask) ? x : x + 1;
+        }
+        x += 2;
+    }
+    if (x < end_x && (row[x] & kOverlayAlphaMask)) {
+        return x;
+    }
+    return -1;
+}
+
+int findLastOpaquePixel(const quint32* row, int start_x, int end_x) {
+    int x = end_x - 1;
+    while (x >= start_x && (reinterpret_cast<std::uintptr_t>(row + x + 1) & 7u) != 0) {
+        if (row[x] & kOverlayAlphaMask) return x;
+        --x;
+    }
+    while (x - 1 >= start_x) {
+        quint64 pair = 0;
+        std::memcpy(&pair, row + x - 1, sizeof(pair));
+        if (pair & kOverlayAlphaMask64) {
+            return (row[x] & kOverlayAlphaMask) ? x : x - 1;
+        }
+        x -= 2;
+    }
+    while (x >= start_x) {
+        if (row[x] & kOverlayAlphaMask) return x;
+        --x;
+    }
+    return -1;
+}
+} // namespace
+
+QRect VulkanCanvas::findOverlayOpaqueBounds(const QImage& overlay) {
+    if (overlay.isNull() || overlay.width() <= 0 || overlay.height() <= 0) {
+        return QRect();
+    }
+    const int width = overlay.width();
+    const int height = overlay.height();
+    int left = width;
+    int top = height;
+    int right = -1;
+    int bottom = -1;
+
+    for (int y = 0; y < height; ++y) {
+        const auto* row = reinterpret_cast<const quint32*>(overlay.constScanLine(y));
+        const int left_limit = std::min(left, width);
+        const int first_left = findFirstOpaquePixel(row, 0, left_limit);
+        if (first_left >= 0) {
+            left = first_left;
+            top = std::min(top, y);
+            bottom = y;
+            const int last_right = findLastOpaquePixel(row, std::max(right + 1, first_left), width);
+            if (last_right >= 0) {
+                right = last_right;
+            }
+            continue;
+        }
+        if (top == height) {
+            continue;
+        }
+        const int last_right = findLastOpaquePixel(row, std::max(right + 1, 0), width);
+        if (last_right >= 0) {
+            right = last_right;
+            bottom = y;
+            continue;
+        }
+        if (findFirstOpaquePixel(row, left, right + 1) >= 0) {
+            bottom = y;
+        }
+    }
+
+    if (right < left) {
+        return QRect();
+    }
+    return QRect(QPoint(left, top), QPoint(right, bottom));
+}
+
 void VulkanCanvas::beginGpuSection() { flushPainter(); }
 void VulkanCanvas::flushPainter() {
     if (!impl->painter_dirty) return;
@@ -410,24 +502,12 @@ void VulkanCanvas::flushPainter() {
     // command stream, between GPU page/highlight/drawing passes. Most PDF
     // frames contain no painter content: do not copy/upload transparent layers.
     const QImage& overlay = impl->overlay;
-    int left = overlay.width(), top = overlay.height(), right = -1, bottom = -1;
-    constexpr quint32 alpha_mask = Q_BYTE_ORDER == Q_LITTLE_ENDIAN ? 0xff000000u : 0x000000ffu;
-    for (int y = 0; y < overlay.height(); ++y) {
-        const auto* row = reinterpret_cast<const quint32*>(overlay.constScanLine(y));
-        const auto* end = row + overlay.width();
-        const auto* first = std::find_if(row, end, [](quint32 pixel) { return pixel & alpha_mask; });
-        if (first == end) continue;
-        const auto last = std::find_if(std::make_reverse_iterator(end),
-                                       std::make_reverse_iterator(first),
-                                       [](quint32 pixel) { return pixel & alpha_mask; });
-        left = std::min(left, int(first - row));
-        right = std::max(right, int(last.base() - row) - 1);
-        top = std::min(top, y);
-        bottom = y;
-    }
-    if (right < left) return;
-
-    const QRect bounds(QPoint(left, top), QPoint(right, bottom));
+    const QRect bounds = findOverlayOpaqueBounds(overlay);
+    if (bounds.isNull()) return;
+    const int left = bounds.left();
+    const int top = bounds.top();
+    const int right = bounds.right();
+    const int bottom = bounds.bottom();
     QImage pixels = overlay.copy(bounds);
     // This is an upload-only image. Change the tag while the pixels are unique;
     // reinterpreting a shared RenderImages entry would detach/copy them again.

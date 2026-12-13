@@ -5,6 +5,8 @@
 #include <memory>
 #include <optional>
 #include <unordered_map>
+#include <mutex>
+#include <condition_variable>
 #include <qdatetime.h>
 
 #include "path.h"
@@ -31,6 +33,31 @@ struct Requirement {
     std::string name;
 };
 
+struct CommandCompletionState {
+    std::mutex mtx;
+    std::condition_variable cv;
+    bool is_done = false;
+    bool cancelled = false;
+    std::wstring result;
+
+    void finish(std::optional<std::wstring> value = std::nullopt) {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            result = value.value_or(L"");
+            is_done = true;
+        }
+        cv.notify_all();
+    }
+
+    void cancel() {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            cancelled = true;
+        }
+        cv.notify_all();
+    }
+};
+
 class Command {
 private:
     virtual void perform() = 0;
@@ -39,12 +66,14 @@ protected:
     MainWidget* widget = nullptr;
     std::optional<std::wstring> result = {};
     std::string command_cname;
+    void finish_completion(bool write_result);
 public:
 
     static inline const bool developer_only = false;
     QLocalSocket* result_socket = nullptr;
     std::wstring* result_holder = nullptr;
     bool* is_done = nullptr;
+    std::shared_ptr<CommandCompletionState> completion_state;
 
     Command(std::string name, MainWidget* widget);
     virtual std::optional<Requirement> next_requirement(MainWidget* widget);
@@ -68,6 +97,7 @@ public:
     virtual void on_result_computed();
     virtual void set_result_socket(QLocalSocket* result_socket);
     virtual void set_result_mutex(bool* res_mut, std::wstring* result_location);
+    virtual void set_completion_state(std::shared_ptr<CommandCompletionState> state);
     virtual std::optional<std::wstring> get_text_suggestion(int index);
     virtual bool is_menu_command();
     virtual void perform_up();

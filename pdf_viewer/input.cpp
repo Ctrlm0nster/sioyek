@@ -292,6 +292,13 @@ private:
         }
     }
 
+    void set_completion_state(std::shared_ptr<CommandCompletionState> state) override {
+        completion_state = state;
+        if (actual_command) {
+            actual_command->set_completion_state(state);
+        }
+    }
+
     Command* get_command() {
         if (actual_command) {
             return actual_command.get();
@@ -310,6 +317,10 @@ private:
 
             if (actual_command && (is_done != nullptr)) {
                 actual_command->set_result_mutex(is_done, result_holder);
+            }
+
+            if (actual_command && completion_state) {
+                actual_command->set_completion_state(completion_state);
             }
 
             return actual_command.get();
@@ -415,6 +426,13 @@ public:
         result_holder = result_location;
         for (auto& subcommand : commands) {
             subcommand->set_result_mutex(id, result_location);
+        }
+    }
+
+    void set_completion_state(std::shared_ptr<CommandCompletionState> state) override {
+        completion_state = state;
+        for (auto& subcommand : commands) {
+            subcommand->set_completion_state(state);
         }
     }
 
@@ -907,6 +925,9 @@ public:
             if (command->is_done) {
                 *command->is_done = true;
             }
+            if (command->completion_state) {
+                command->completion_state->finish();
+            }
         }
     }
 
@@ -1004,6 +1025,25 @@ void Command::set_result_socket(QLocalSocket* socket) {
 void Command::set_result_mutex(bool* id, std::wstring* result_location) {
     is_done = id;
     result_holder = result_location;
+}
+
+void Command::set_completion_state(std::shared_ptr<CommandCompletionState> state) {
+    completion_state = std::move(state);
+}
+
+void Command::finish_completion(bool write_result) {
+    if (is_done) {
+        if (write_result && result) {
+            *result_holder = result.value();
+        }
+        else if (write_result) {
+            *result_holder = L"";
+        }
+        *is_done = true;
+    }
+    if (completion_state) {
+        completion_state->finish(write_result ? result : std::nullopt);
+    }
 }
 
 void Command::set_generic_requirement(QVariant value) {
@@ -3321,7 +3361,7 @@ public:
         if (parts.size() == 1){
             // just set the velocity
             widget->set_fixed_velocity(parts[0].toFloat(), 0);
-            widget->validation_interval_timer->setInterval(0);
+            widget->enable_smooth_validation_interval();
         }
         else if (parts.size() == 2){
             // set the velocity and maximum move amount
@@ -3330,7 +3370,7 @@ public:
             float move_amount = parts[1].toFloat();
 
             widget->set_fixed_velocity(parts[0].toFloat(), 0, parts[1].toFloat());
-            widget->validation_interval_timer->setInterval(0);
+            widget->enable_smooth_validation_interval();
         }
 
     }
@@ -8482,9 +8522,7 @@ void Command::pre_perform() {
 }
 
 void Command::on_cancel() {
-    if (is_done){
-        *is_done = true;
-    }
+    finish_completion(false);
 }
 
 void Command::run() {
@@ -8548,16 +8586,7 @@ void Command::on_result_computed() {
             result_socket->write("<NULL>");
         }
     }
-    if (is_done) {
-        if (result) {
-            *result_holder = result.value();
-        }
-        else {
-            *result_holder = L"";
-        }
-
-        *is_done = true;
-    }
+    finish_completion(true);
 
 }
 

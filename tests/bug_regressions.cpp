@@ -30,6 +30,10 @@
 #include "path.h"
 #include "pdf_renderer.h"
 #include "utils.h"
+#include "vulkan_canvas.h"
+
+#include <QImage>
+#include <thread>
 
 // Globals normally defined in main.cpp
 std::string APPLICATION_VERSION = "3.0.0-dev";
@@ -648,6 +652,86 @@ static void test_batch6_bugs() {
           "Unmodified config must not report has_changed_from_default() == true");
 }
 
+static void test_cpu_hotspot_optimizations() {
+    // 1. VulkanCanvas::findOverlayOpaqueBounds must handle empty, unaligned, and sparse overlays accurately.
+    CHECK(VulkanCanvas::findOverlayOpaqueBounds(QImage()).isNull(),
+          "findOverlayOpaqueBounds on null image must return null QRect");
+
+    QImage img(11, 7, QImage::Format_RGBA8888_Premultiplied);
+    img.fill(Qt::transparent);
+    // Transparent pixel with non-zero RGB must still be treated as transparent.
+    img.setPixelColor(1, 1, QColor(200, 100, 50, 0));
+    CHECK(VulkanCanvas::findOverlayOpaqueBounds(img).isNull(),
+          "findOverlayOpaqueBounds must ignore alpha==0 pixels");
+
+    // Sparse asymmetric pattern crossing 64-bit word boundaries and odd tail width.
+    img.setPixelColor(5, 1, QColor(255, 0, 0, 255));
+    img.setPixelColor(3, 2, QColor(0, 255, 0, 128));
+    img.setPixelColor(6, 3, QColor(0, 0, 255, 1));   // interior only -> still extends bottom if bottom-most
+    img.setPixelColor(10, 4, QColor(255, 255, 255, 255)); // odd last column -> expands right
+    img.setPixelColor(5, 5, QColor(10, 20, 30, 64)); // interior row below right-expansion
+    QRect bounds = VulkanCanvas::findOverlayOpaqueBounds(img);
+    CHECK(bounds == QRect(QPoint(3, 1), QPoint(10, 5)),
+          "findOverlayOpaqueBounds must compute exact tight bounds across odd widths and interior rows");
+
+    // 2. Document::query_highlight_indices_in_y_range across >2 blocks (80+ highlights), reversed bounds, long spans, and deletion.
+    QTemporaryDir tmp;
+    DatabaseManager db;
+    db.open(tmp.filePath("hl_local.db").toStdWString(), tmp.filePath("hl_shared.db").toStdWString());
+    fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+    {
+        CachedChecksummer cs({});
+        DocumentManager dm(ctx, &db, &cs);
+        Document* doc = dm.get_document(L"nonexistent_hl_index.pdf");
+        for (int i = 0; i < 80; ++i) {
+            float y0 = static_cast<float>(i * 20);
+            float y1 = y0 + 10.0f;
+            if (i % 2 == 1) {
+                std::swap(y0, y1); // reversed drag
+            }
+            doc->add_highlight(L"h", {}, {0.0f, y0}, {10.0f, y1}, 'a');
+        }
+        // Add a tall multi-page spanning highlight covering y in [100, 1500].
+        doc->add_highlight(L"tall", {}, {0.0f, 100.0f}, {10.0f, 1500.0f}, 'b');
+
+        // Range [605, 635] hits highlights i=30 ([600,610]), i=31 ([620,630]), and tall highlight i=80.
+        std::vector<int> hits = doc->query_highlight_indices_in_y_range(605.0f, 635.0f);
+        CHECK(hits.size() == 3 && hits[0] == 30 && hits[1] == 31 && hits[2] == 80,
+              "query_highlight_indices_in_y_range must return matching block + long-span highlights");
+
+        // Deleting highlight 30 shifts 31 -> 30 and 80 -> 79 and must invalidate the y-index.
+        doc->delete_highlight_with_index(30);
+        std::vector<int> hits_after_del = doc->query_highlight_indices_in_y_range(605.0f, 635.0f);
+        CHECK(hits_after_del.size() == 2 && hits_after_del[0] == 30 && hits_after_del[1] == 79,
+              "query_highlight_indices_in_y_range must reflect highlight deletions");
+    }
+    fz_drop_context(ctx);
+
+    // 3. CommandCompletionState must wake waiting threads via condition_variable without polling.
+    {
+        auto state = std::make_shared<CommandCompletionState>();
+        std::thread notifier([state]() {
+            state->finish(std::wstring(L"ok_result"));
+        });
+        std::unique_lock<std::mutex> lock(state->mtx);
+        state->cv.wait(lock, [&]() { return state->is_done || state->cancelled; });
+        CHECK(state->is_done && state->result == L"ok_result",
+              "CommandCompletionState::finish must wake waiter with result");
+        notifier.join();
+    }
+    {
+        auto state = std::make_shared<CommandCompletionState>();
+        std::thread canceller([state]() {
+            state->cancel();
+        });
+        std::unique_lock<std::mutex> lock(state->mtx);
+        state->cv.wait(lock, [&]() { return state->is_done || state->cancelled; });
+        CHECK(state->cancelled && !state->is_done,
+              "CommandCompletionState::cancel must wake waiter cleanly");
+        canceller.join();
+    }
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
 
@@ -661,6 +745,7 @@ int main(int argc, char** argv) {
     test_batch4_bugs();
     test_batch5_bugs();
     test_batch6_bugs();
+    test_cpu_hotspot_optimizations();
 
     if (failures > 0) {
         std::cerr << failures << " regression check(s) FAILED\n";

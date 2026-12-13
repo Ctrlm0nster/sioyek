@@ -9,6 +9,7 @@
 #include <optional>
 #include <deque>
 #include <mutex>
+#include <condition_variable>
 
 #include <qnetworkaccessmanager.h>
 #include <qjsondocument.h>
@@ -307,6 +308,8 @@ public:
     // lower value when in smooth scroll mode or when user flicks a document in touch mode
     QTimer* validation_interval_timer = nullptr;
     QDateTime last_persistance_datetime;
+    std::wstring cached_periodic_commands_source;
+    QStringList cached_periodic_commands;
 
     std::deque<ClickSpaceTime> recent_clicks;
 
@@ -430,7 +433,11 @@ public:
     QJSEngine* sync_js_engine = nullptr;
     std::vector<QJSEngine*> available_async_engines;
     std::mutex available_engine_mutex;
+    std::condition_variable available_engine_cv;
+    bool shutting_down_js_engines = false;
     int num_js_engines = 0;
+    std::mutex macro_wait_mutex;
+    std::vector<std::weak_ptr<CommandCompletionState>> pending_macro_waits;
     std::shared_ptr<std::atomic<bool>> alive_flag = std::make_shared<std::atomic<bool>>(true);
 
     bool main_document_view_has_document();
@@ -1031,6 +1038,7 @@ public:
     Q_INVOKABLE QString perform_network_request(QString url);
     Q_INVOKABLE QString read_file(QString path, bool encode_base_64=false);
     Q_INVOKABLE void execute_macro_and_return_result(QString macro_string, bool* is_done, std::wstring* result);
+    void execute_macro_with_state(QString macro_string, const std::shared_ptr<CommandCompletionState>& state);
     Q_INVOKABLE QString execute_macro_sync(QString macro);
     Q_INVOKABLE void set_variable(QString name, QVariant var);
     Q_INVOKABLE QVariant get_variable(QString name);
@@ -1083,6 +1091,8 @@ public:
     void handle_move_smooth_horizontal_hold(bool left);
     void handle_toggle_two_page_mode();
     void ensure_zero_interval_timer();
+    void enable_smooth_validation_interval();
+    void restore_validation_interval();
     void set_last_performed_command(std::unique_ptr<Command> command);
     void make_current_menu_columns_equal();
     DocumentPos get_index_document_pos(int index);
