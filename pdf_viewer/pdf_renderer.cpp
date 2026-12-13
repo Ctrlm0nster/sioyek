@@ -75,7 +75,7 @@ void PdfRenderer::join_threads()
 }
 
 
-void PdfRenderer::add_request(std::wstring document_path, int page, bool should_render_annotations, float zoom_level, float display_scale, int index, int num_h_slices, int num_v_slices) {
+void PdfRenderer::add_request(const std::wstring& document_path, int page, bool should_render_annotations, float zoom_level, float display_scale, int index, int num_h_slices, int num_v_slices) {
     //fz_document* doc = get_document_with_path(document_path);
     if (document_path.size() > 0) {
         RenderRequest req;
@@ -131,7 +131,7 @@ void PdfRenderer::add_request(std::wstring document_path, int page, bool should_
                 pending_render_requests.push_back(req);
             }
             if (pending_render_requests.size() > (size_t) MAX_PENDING_REQUESTS) {
-                pending_render_requests.erase(pending_render_requests.begin());
+                pending_render_requests.pop_front();
             }
         }
         if (should_add) render_work_ready.notify_one();
@@ -141,7 +141,7 @@ void PdfRenderer::add_request(std::wstring document_path, int page, bool should_
     }
 }
 
-void PdfRenderer::add_speculative_request(std::wstring document_path, int page, bool should_render_annotations, float zoom_level, float display_scale, int index, int num_h_slices, int num_v_slices) {
+void PdfRenderer::add_speculative_request(const std::wstring& document_path, int page, bool should_render_annotations, float zoom_level, float display_scale, int index, int num_h_slices, int num_v_slices) {
     if (document_path.size() > 0) {
         RenderRequest req;
         req.path = document_path;
@@ -177,7 +177,7 @@ void PdfRenderer::add_speculative_request(std::wstring document_path, int page, 
             if (should_add) {
                 pending_speculative_requests.push_back(req);
                 if (pending_speculative_requests.size() > 16) {
-                    pending_speculative_requests.erase(pending_speculative_requests.begin());
+                    pending_speculative_requests.pop_front();
                 }
             }
         }
@@ -233,7 +233,7 @@ void PdfRenderer::add_request(std::wstring document_path,
 
 //should only be called from the main thread
 
-RenderHandle PdfRenderer::find_rendered_page(std::wstring path, int page, bool should_render_annotations,
+RenderHandle PdfRenderer::find_rendered_page(const std::wstring& path, int page, bool should_render_annotations,
                                              int index, int num_h_slices, int num_v_slices, float zoom_level,
                                              float display_scale, int* page_width, int* page_height,
                                              bool* exact_match) {
@@ -252,59 +252,98 @@ RenderHandle PdfRenderer::find_rendered_page(std::wstring path, int page, bool s
         req.should_render_annotations = should_render_annotations;
         RenderHandle result = 0;
         bool has_cached_raster = false;
+
+        fz_pixmap* upload_pixmap = nullptr;
+        int upload_thread = -1;
+        size_t exact_idx = 0;
+
+        RenderHandle closest_texture = 0;
+        int closest_width = -1;
+        int closest_height = -1;
+
         {
             std::lock_guard lock(cached_response_mutex);
-            for (auto& cached_resp : cached_responses) {
+            for (size_t i = 0; i < cached_responses.size(); ++i) {
+                auto& cached_resp = cached_responses[i];
                 if (cached_resp.pending) continue;
 
                 if ((cached_resp.request == req) && (cached_resp.invalid == false)) {
                     has_cached_raster = true;
                     cached_resp.last_access_time = QDateTime::currentMSecsSinceEpoch();
+                    exact_idx = i;
 
                     if (cached_resp.texture == 0) {
-                        // Own the pixels before returning them to the MuPDF worker.
-                        // Vulkan uploads happen in the receiving widget's render pass.
-                        const auto* pixmap = cached_resp.pixmap;
-                        const QImage image = QImage(pixmap->samples, pixmap->w, pixmap->h,
-                                                   pixmap->stride, QImage::Format_RGB888).copy();
-                        // Keep the raster for the next paint if the copy fails.
-                        if (image.isNull()) break;
-
-                        cached_resp.texture = RenderImages::insert(image);
-                        queue_pixmap_drop(cached_resp.thread, cached_resp.pixmap);
-                        cached_resp.pixmap = nullptr;
+                        upload_pixmap = cached_resp.pixmap;
+                        upload_thread = cached_resp.thread;
                     }
-                    result = cached_resp.texture;
-                    if (page_width) *page_width = cached_resp.width;
-                    if (page_height) *page_height = cached_resp.height;
+                    else {
+                        result = cached_resp.texture;
+                        if (page_width) *page_width = cached_resp.width;
+                        if (page_height) *page_height = cached_resp.height;
+                    }
                     break;
                 }
             }
+
+            if (result == 0 && upload_pixmap == nullptr) {
+                const int closest_index = RenderResponse::find_closest_index(cached_responses, req);
+                if (closest_index >= 0) {
+                    const auto& response = cached_responses[closest_index];
+                    const double scale = static_cast<double>(req.zoom_level) / response.request.zoom_level;
+                    const double w = response.width * scale;
+                    const double h = response.height * scale;
+                    if (w <= std::numeric_limits<int>::max() && h <= std::numeric_limits<int>::max()) {
+                        closest_texture = response.texture;
+                        closest_width = static_cast<int>(w);
+                        closest_height = static_cast<int>(h);
+                    }
+                }
+            }
         }
+
+        if (upload_pixmap != nullptr) {
+            // Own and convert pixels outside cached_response_mutex so worker threads are not stalled.
+            const QImage image = QImage(upload_pixmap->samples, upload_pixmap->w, upload_pixmap->h,
+                                        upload_pixmap->stride, QImage::Format_RGB888).convertToFormat(QImage::Format_RGBA8888);
+            if (!image.isNull()) {
+                RenderHandle inserted = RenderImages::insert(image);
+                bool queued_drop = false;
+                {
+                    std::lock_guard lock(cached_response_mutex);
+                    if (exact_idx < cached_responses.size() &&
+                        cached_responses[exact_idx].pixmap == upload_pixmap &&
+                        !cached_responses[exact_idx].invalid) {
+                        cached_responses[exact_idx].texture = inserted;
+                        cached_responses[exact_idx].pixmap = nullptr;
+                        result = inserted;
+                        if (page_width) *page_width = cached_responses[exact_idx].width;
+                        if (page_height) *page_height = cached_responses[exact_idx].height;
+                        queued_drop = true;
+                    }
+                }
+                if (queued_drop) {
+                    queue_pixmap_drop(upload_thread, upload_pixmap);
+                }
+                else {
+                    RenderImages::remove(inserted);
+                }
+            }
+        }
+
         if (result == 0) {
             if (!has_cached_raster && (!TOUCH_MODE || !no_rerender)) {
                 add_request(path, page, should_render_annotations, zoom_level, display_scale, index, num_h_slices, num_v_slices);
             }
-            return try_closest_rendered_page(req, page_width, page_height);
+            if (closest_texture != 0) {
+                if (page_width) *page_width = closest_width;
+                if (page_height) *page_height = closest_height;
+            }
+            return closest_texture;
         }
         if (exact_match) *exact_match = true;
         return result;
     }
     return 0;
-}
-
-RenderHandle PdfRenderer::try_closest_rendered_page(const RenderRequest& request, int* page_width, int* page_height) {
-    std::lock_guard lock(cached_response_mutex);
-    const int index = RenderResponse::find_closest_index(cached_responses, request);
-    if (index < 0) return 0;
-    const auto& response = cached_responses[index];
-    const double scale = static_cast<double>(request.zoom_level) / response.request.zoom_level;
-    const double width = response.width * scale;
-    const double height = response.height * scale;
-    if (width > std::numeric_limits<int>::max() || height > std::numeric_limits<int>::max()) return 0;
-    if (page_width) *page_width = static_cast<int>(width);
-    if (page_height) *page_height = static_cast<int>(height);
-    return response.texture;
 }
 
 void PdfRenderer::delete_old_pages(bool force_all, bool invalidate_all) {
@@ -366,13 +405,16 @@ void PdfRenderer::delete_old_pages(bool force_all, bool invalidate_all) {
         }
     }
 
+    std::vector<std::pair<int, fz_pixmap*>> to_drop;
+    to_drop.reserve(indices_to_delete.size());
+
     // Swap with back from back-to-front so O(K * N) vector shifts are avoided.
     for (int j = static_cast<int>(indices_to_delete.size()) - 1; j >= 0; j--) {
         int index_to_delete = indices_to_delete[j];
         RenderResponse& resp = cached_responses[index_to_delete];
 
-        if (resp.texture == 0) {
-            queue_pixmap_drop(resp.thread, resp.pixmap);
+        if (resp.texture == 0 && resp.pixmap != nullptr) {
+            to_drop.emplace_back(resp.thread, resp.pixmap);
         }
 
         if (resp.texture != 0) {
@@ -385,6 +427,16 @@ void PdfRenderer::delete_old_pages(bool force_all, bool invalidate_all) {
         cached_responses.pop_back();
     }
     cached_response_mutex.unlock();
+
+    if (!to_drop.empty()) {
+        {
+            std::lock_guard lock(pending_requests_mutex);
+            for (const auto& [thread_id, pixmap] : to_drop) {
+                pixmaps_to_drop[thread_id].push_back(pixmap);
+            }
+        }
+        render_work_ready.notify_all();
+    }
 }
 
 void PdfRenderer::run_search(int thread_index)
@@ -446,13 +498,29 @@ void PdfRenderer::run_search(int thread_index)
                     req.start_page = page_begin;
                 }
 
+                bool regex_valid = true;
+                std::wregex precompiled_regex;
+                if (req.is_regex) {
+                    try {
+                        if (search_case_sensitivity != SearchCaseSensitivity::CaseSensitive) {
+                            precompiled_regex = std::wregex(req.search_term, std::regex_constants::icase);
+                        }
+                        else {
+                            precompiled_regex = std::wregex(req.search_term);
+                        }
+                    }
+                    catch (const std::regex_error&) {
+                        regex_valid = false;
+                    }
+                }
+
                 int num_handled_pages = 0;
                 int i = req.start_page;
                 std::vector<fz_stext_char*> flat_chars;
                 std::wstring page_text;
                 std::vector<int> page_begin_indices;
                 std::vector<SearchResult> page_results;
-                while (num_handled_pages < num_pages && !should_cancel_search()) {
+                while (regex_valid && num_handled_pages < num_pages && !should_cancel_search()) {
                     num_handled_pages++;
 
                     stext_page = fz_new_stext_page_from_page_number(mupdf_context, doc, i, nullptr);
@@ -467,7 +535,7 @@ void PdfRenderer::run_search(int thread_index)
                         page_results = search_text_with_index(page_text, page_begin_indices, req.search_term, search_case_sensitivity, 0, 0, 0);
                     }
                     else {
-                        page_results = search_regex_with_index(page_text, page_begin_indices, req.search_term, search_case_sensitivity, 0, 0, 0);
+                        page_results = search_regex_with_index(page_text, page_begin_indices, precompiled_regex, 0, 0, 0);
                     }
 
                     for (auto& pr : page_results) {
@@ -556,7 +624,7 @@ PdfRenderer::~PdfRenderer() {
         fz_drop_context(context);
 }
 
-fz_document* PdfRenderer::get_document_with_path(int thread_index, fz_context* mupdf_context, std::wstring path) {
+fz_document* PdfRenderer::get_document_with_path(int thread_index, fz_context* mupdf_context, const std::wstring& path) {
     const auto document_id = std::make_pair(thread_index, path);
     std::uint64_t epoch;
     std::string password;

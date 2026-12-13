@@ -3694,19 +3694,13 @@ std::vector<SearchResult> search_text_with_index(const std::wstring& super_fast_
 
 std::vector<SearchResult> search_regex_with_index(const std::wstring& super_fast_search_index,
     const std::vector<int>& page_begin_indices,
-    std::wstring query,
+    const std::wstring& query,
     SearchCaseSensitivity case_sensitive,
     int begin_page,
     int min_page,
     int max_page)
 {
-
-    std::vector<SearchResult> output;
-
     std::wregex regex;
-    if (min_page < 0) min_page = 0;
-    if (max_page > page_begin_indices.size() - 1) max_page = page_begin_indices.size() - 1;
-
     try {
         if (case_sensitive != SearchCaseSensitivity::CaseSensitive) {
             regex = std::wregex(query, std::regex_constants::icase);
@@ -3716,8 +3710,26 @@ std::vector<SearchResult> search_regex_with_index(const std::wstring& super_fast
         }
     }
     catch (const std::regex_error&) {
+        return {};
+    }
+    return search_regex_with_index(super_fast_search_index, page_begin_indices, regex, begin_page, min_page, max_page);
+}
+
+std::vector<SearchResult> search_regex_with_index(const std::wstring& super_fast_search_index,
+    const std::vector<int>& page_begin_indices,
+    const std::wregex& regex,
+    int begin_page,
+    int min_page,
+    int max_page)
+{
+
+    std::vector<SearchResult> output;
+    if (page_begin_indices.empty()) {
         return output;
     }
+
+    if (min_page < 0) min_page = 0;
+    if (max_page > static_cast<int>(page_begin_indices.size()) - 1) max_page = static_cast<int>(page_begin_indices.size()) - 1;
 
 
     std::vector<SearchResult> before_results;

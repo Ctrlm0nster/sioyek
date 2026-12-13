@@ -1,6 +1,7 @@
 #pragma once
 
 #include <vector>
+#include <deque>
 #include <string>
 #include <mupdf/fitz.h>
 #include <mutex>
@@ -181,8 +182,8 @@ class PdfRenderer : public QObject {
     std::vector<std::vector<fz_pixmap*>> pixmaps_to_drop;///< Per-worker deferred pixmap disposal lists.
     std::map<std::pair<int, std::wstring>, fz_document*> opened_documents; ///< Thread-cached fz_document references.
 
-    std::vector<RenderRequest> pending_render_requests;        ///< Queue of visible page/slice render requests.
-    std::vector<RenderRequest> pending_speculative_requests;   ///< Queue of predictive lookahead render requests.
+    std::deque<RenderRequest> pending_render_requests;         ///< Queue of visible page/slice render requests.
+    std::deque<RenderRequest> pending_speculative_requests;    ///< Queue of predictive lookahead render requests.
     std::optional<SearchRequest> pending_search_request;       ///< Current pending text search request.
     std::vector<SearchResult>* active_search_results = nullptr;///< Search results target being populated.
     bool search_cancelled = false;                             ///< Cooperative search cancellation flag.
@@ -215,8 +216,7 @@ class PdfRenderer : public QObject {
     std::map<std::wstring, std::string> document_passwords;    ///< Cached passwords per document path.
 
     fz_context* init_context();
-    fz_document* get_document_with_path(int thread_index, fz_context* mupdf_context, std::wstring path);
-    RenderHandle try_closest_rendered_page(const RenderRequest& request, int* page_width, int* page_height);
+    fz_document* get_document_with_path(int thread_index, fz_context* mupdf_context, const std::wstring& path);
     void delete_old_pixmaps(int thread_index, fz_context* mupdf_context);
     void queue_pixmap_drop(int thread_index, fz_pixmap* pixmap);
     bool should_cancel_search();
@@ -300,14 +300,14 @@ public:
      * @brief Enqueue a high-priority render request for a visible page or slice.
      * Must be called from the main GUI thread.
      */
-    void add_request(std::wstring document_path, int page, bool should_render_annotations,
+    void add_request(const std::wstring& document_path, int page, bool should_render_annotations,
                      float zoom_level, float display_scale, int index, int num_h_slices, int num_v_slices);
 
     /**
      * @brief Enqueue a low-priority predictive lookahead request for an upcoming page.
      * Must be called from the main GUI thread.
      */
-    void add_speculative_request(std::wstring document_path, int page, bool should_render_annotations,
+    void add_speculative_request(const std::wstring& document_path, int page, bool should_render_annotations,
                                  float zoom_level, float display_scale, int index, int num_h_slices, int num_v_slices);
 
     /**
@@ -338,7 +338,7 @@ public:
      * @param[out] exact_match Optional output set to true when the requested raster is available.
      * @return The cached image handle, or zero when no raster is available.
      */
-    RenderHandle find_rendered_page(std::wstring path, int page, bool should_render_annotations,
+    RenderHandle find_rendered_page(const std::wstring& path, int page, bool should_render_annotations,
                                     int index, int num_h_slices, int num_v_slices, float zoom_level,
                                     float display_scale, int* page_width, int* page_height,
                                     bool* exact_match = nullptr);

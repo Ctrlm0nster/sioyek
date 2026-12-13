@@ -360,7 +360,14 @@ bool pred_case_insensitive(const wchar_t& c1, const wchar_t& c2);
 
 std::vector<SearchResult> search_regex_with_index(const std::wstring& super_fast_search_index,
     const std::vector<int>& page_begin_indcies,
-    std::wstring query,
+    const std::wregex& regex,
+    int begin_page,
+    int min_page,
+    int max_page);
+
+std::vector<SearchResult> search_regex_with_index(const std::wstring& super_fast_search_index,
+    const std::vector<int>& page_begin_indcies,
+    const std::wstring& query,
     SearchCaseSensitivity case_sensitive,
     int begin_page,
     int min_page,
