@@ -31,102 +31,14 @@ find_package(Qt6 6.7 REQUIRED COMPONENTS
 
 qt_standard_project_setup()
 
-qt_add_executable(sioyek
-    resources.qrc
-    pdf_viewer/OpenWithApplication.cpp pdf_viewer/OpenWithApplication.h
-    pdf_viewer/RunGuard.cpp pdf_viewer/RunGuard.h
-    pdf_viewer/book.cpp pdf_viewer/book.h
-    pdf_viewer/checksum.cpp pdf_viewer/checksum.h
-    pdf_viewer/config.cpp pdf_viewer/config.h
-    pdf_viewer/coordinates.cpp pdf_viewer/coordinates.h
-    pdf_viewer/database.cpp pdf_viewer/database.h
-    pdf_viewer/document.cpp pdf_viewer/document.h
-    pdf_viewer/document_view.cpp pdf_viewer/document_view.h
-    pdf_viewer/fts_fuzzy_match.h
-    pdf_viewer/input.cpp pdf_viewer/input.h
-    pdf_viewer/main.cpp
-    pdf_viewer/main_widget.cpp pdf_viewer/main_widget.h
-    pdf_viewer/mysortfilterproxymodel.cpp pdf_viewer/mysortfilterproxymodel.h
-    pdf_viewer/new_file_checker.cpp pdf_viewer/new_file_checker.h
-    pdf_viewer/path.cpp pdf_viewer/path.h
-    pdf_viewer/pdf_renderer.cpp pdf_viewer/pdf_renderer.h
-    pdf_viewer/pdf_view_widget.cpp pdf_viewer/pdf_view_widget.h
-    pdf_viewer/vulkan_canvas.cpp pdf_viewer/vulkan_canvas.h
-    pdf_viewer/render_types.cpp pdf_viewer/render_types.h
-    pdf_viewer/rapidfuzz_amalgamated.hpp
-    pdf_viewer/touchui/TouchAudioButtons.cpp pdf_viewer/touchui/TouchAudioButtons.h
-    pdf_viewer/touchui/TouchCheckbox.cpp pdf_viewer/touchui/TouchCheckbox.h
-    pdf_viewer/touchui/TouchConfigMenu.cpp pdf_viewer/touchui/TouchConfigMenu.h
-    pdf_viewer/touchui/TouchCopyOptions.cpp pdf_viewer/touchui/TouchCopyOptions.h
-    pdf_viewer/touchui/TouchDeleteButton.cpp pdf_viewer/touchui/TouchDeleteButton.h
-    pdf_viewer/touchui/TouchDrawControls.cpp pdf_viewer/touchui/TouchDrawControls.h
-    pdf_viewer/touchui/TouchGenericButtons.cpp pdf_viewer/touchui/TouchGenericButtons.h
-    pdf_viewer/touchui/TouchHighlightButtons.cpp pdf_viewer/touchui/TouchHighlightButtons.h
-    pdf_viewer/touchui/TouchListView.cpp pdf_viewer/touchui/TouchListView.h
-    pdf_viewer/touchui/TouchMacroEditor.cpp pdf_viewer/touchui/TouchMacroEditor.h
-    pdf_viewer/touchui/TouchMainMenu.cpp pdf_viewer/touchui/TouchMainMenu.h
-    pdf_viewer/touchui/TouchMarkSelector.cpp pdf_viewer/touchui/TouchMarkSelector.h
-    pdf_viewer/touchui/TouchPageSelector.cpp pdf_viewer/touchui/TouchPageSelector.h
-    pdf_viewer/touchui/TouchRangeSelectUI.cpp pdf_viewer/touchui/TouchRangeSelectUI.h
-    pdf_viewer/touchui/TouchRectangleSelectUI.cpp pdf_viewer/touchui/TouchRectangleSelectUI.h
-    pdf_viewer/touchui/TouchSearchButtons.cpp pdf_viewer/touchui/TouchSearchButtons.h
-    pdf_viewer/touchui/TouchSettings.cpp pdf_viewer/touchui/TouchSettings.h
-    pdf_viewer/touchui/TouchSlider.cpp pdf_viewer/touchui/TouchSlider.h
-    pdf_viewer/touchui/TouchTextEdit.cpp pdf_viewer/touchui/TouchTextEdit.h
-    pdf_viewer/ui.cpp pdf_viewer/ui.h
-    pdf_viewer/utf8.h
-    pdf_viewer/utf8/checked.h
-    pdf_viewer/utf8/core.h
-    pdf_viewer/utf8/unchecked.h
-    pdf_viewer/utils.cpp pdf_viewer/utils.h
-)
-
-# Compile GLSL into embedded SPIR-V shader packages; no runtime shader compiler
-# or files from a previous Sioyek installation are needed.
-qt_add_shaders(sioyek sioyek_vulkan_shaders
-    PREFIX "/sioyek/vulkan"
-    BASE "pdf_viewer/shaders/vulkan"
-    NOGLSL NOHLSL NOMSL
-    FILES pdf_viewer/shaders/vulkan/canvas.vert pdf_viewer/shaders/vulkan/canvas.frag)
-
-
-# Keep deprecated APIs out of application code without hiding any warnings.
-sioyek_enable_safety(sioyek)
-# Use a numeric value: Qt checks this before defining the QT_VERSION macro.
-string(REPLACE "." ";" SIOYEK_QT_VERSION_PARTS "${Qt6Core_VERSION}")
-list(GET SIOYEK_QT_VERSION_PARTS 0 SIOYEK_QT_MAJOR)
-list(GET SIOYEK_QT_VERSION_PARTS 1 SIOYEK_QT_MINOR)
-list(GET SIOYEK_QT_VERSION_PARTS 2 SIOYEK_QT_PATCH)
-math(EXPR SIOYEK_QT_API_VERSION
-  "(${SIOYEK_QT_MAJOR} << 16) | (${SIOYEK_QT_MINOR} << 8) | ${SIOYEK_QT_PATCH}"
-  OUTPUT_FORMAT HEXADECIMAL)
-target_compile_definitions(sioyek PRIVATE QT_DISABLE_DEPRECATED_UP_TO=${SIOYEK_QT_API_VERSION})
-
 find_package(ZLIB REQUIRED)
 find_package(HarfBuzz REQUIRED)
 find_package(SQLite3 REQUIRED)
-
-target_include_directories(sioyek PRIVATE 
-    pdf_viewer 
-    mupdf/include
-    ${SQLite3_INCLUDE_DIRS}
-)
-
-target_link_libraries(sioyek PRIVATE
-    Qt::Core
-    Qt::Gui
-    Qt::Network
-    Qt::GuiPrivate
-    Qt::QuickWidgets
-    Qt::Svg
-    Qt::TextToSpeech
-    Qt::Widgets
-)
-
-target_sources(sioyek PUBLIC
-      pdf_viewer/synctex/synctex_parser.c pdf_viewer/synctex/synctex_parser.h
-      pdf_viewer/synctex/synctex_parser_utils.c pdf_viewer/synctex/synctex_parser_utils.h
-)
+find_program(SIOYEK_MAKE NAMES gmake make REQUIRED)
+find_program(SIOYEK_PATCH NAMES patch REQUIRED)
+find_package(Python3 REQUIRED COMPONENTS Interpreter)
+find_package(Threads REQUIRED)
+find_package(JPEG REQUIRED)
 
 if(TARGET SQLite3::SQLite3)
   set(SIOYEK_SQLITE_TARGET SQLite3::SQLite3)
@@ -144,27 +56,15 @@ else()
   set(SIOYEK_HARFBUZZ_LIBS ${HARFBUZZ_LIBRARIES})
 endif()
 
-add_library(fzf STATIC
-    fzf/fzf.c
-    fzf/fzf.h
-)
+# Use a numeric value: Qt checks this before defining the QT_VERSION macro.
+string(REPLACE "." ";" SIOYEK_QT_VERSION_PARTS "${Qt6Core_VERSION}")
+list(GET SIOYEK_QT_VERSION_PARTS 0 SIOYEK_QT_MAJOR)
+list(GET SIOYEK_QT_VERSION_PARTS 1 SIOYEK_QT_MINOR)
+list(GET SIOYEK_QT_VERSION_PARTS 2 SIOYEK_QT_PATCH)
+math(EXPR SIOYEK_QT_API_VERSION
+  "(${SIOYEK_QT_MAJOR} << 16) | (${SIOYEK_QT_MINOR} << 8) | ${SIOYEK_QT_PATCH}"
+  OUTPUT_FORMAT HEXADECIMAL)
 
-sioyek_enable_safety(fzf)
-
-target_link_libraries(sioyek PRIVATE
-    ${CMAKE_DL_LIBS}
-    mupdf
-    ${SIOYEK_HARFBUZZ_LIBS}
-    ZLIB::ZLIB
-    fzf
-    ${SIOYEK_SQLITE_TARGET}
-)
-
-find_program(SIOYEK_MAKE NAMES gmake make REQUIRED)
-find_program(SIOYEK_PATCH NAMES patch REQUIRED)
-find_package(Python3 REQUIRED COMPONENTS Interpreter)
-find_package(Threads REQUIRED)
-find_package(JPEG REQUIRED)
 # Switching JPEG implementations changes Make's source/header selection.
 # Use fresh archives so ar cannot retain objects from the bundled decoder.
 string(SHA256 SIOYEK_MUPDF_FLAGS_HASH "${SIOYEK_MUPDF_FLAGS_HASH};system-libjpeg;${JPEG_VERSION}")
@@ -197,9 +97,108 @@ set_target_properties(mupdf PROPERTIES IMPORTED_LOCATION "${mupdf_out}/libmupdf.
 # Keep public headers consistent with the configuration passed to MuPDF's Make.
 target_compile_definitions(mupdf INTERFACE "${SIOYEK_MUPDF_ALIGNMENT_DEFINITION}")
 add_dependencies(mupdf sioyek_mupdf)
-target_link_libraries(sioyek PRIVATE
-  "${mupdf_out}/libmupdf-third.a" "${mupdf_out}/libmupdf-threads.a"
-  ${SIOYEK_HARFBUZZ_LIBS} ZLIB::ZLIB JPEG::JPEG Threads::Threads m)
+
+add_library(fzf STATIC
+    fzf/fzf.c
+    fzf/fzf.h
+)
+sioyek_enable_safety(fzf)
+
+add_library(sioyek_core OBJECT
+    pdf_viewer/OpenWithApplication.cpp pdf_viewer/OpenWithApplication.h
+    pdf_viewer/RunGuard.cpp pdf_viewer/RunGuard.h
+    pdf_viewer/book.cpp pdf_viewer/book.h
+    pdf_viewer/checksum.cpp pdf_viewer/checksum.h
+    pdf_viewer/config.cpp pdf_viewer/config.h
+    pdf_viewer/coordinates.cpp pdf_viewer/coordinates.h
+    pdf_viewer/database.cpp pdf_viewer/database.h
+    pdf_viewer/document.cpp pdf_viewer/document.h
+    pdf_viewer/document_view.cpp pdf_viewer/document_view.h
+    pdf_viewer/fts_fuzzy_match.h
+    pdf_viewer/input.cpp pdf_viewer/input.h
+    pdf_viewer/main_widget.cpp pdf_viewer/main_widget.h
+    pdf_viewer/mysortfilterproxymodel.cpp pdf_viewer/mysortfilterproxymodel.h
+    pdf_viewer/new_file_checker.cpp pdf_viewer/new_file_checker.h
+    pdf_viewer/path.cpp pdf_viewer/path.h
+    pdf_viewer/pdf_renderer.cpp pdf_viewer/pdf_renderer.h
+    pdf_viewer/pdf_view_widget.cpp pdf_viewer/pdf_view_widget.h
+    pdf_viewer/vulkan_canvas.cpp pdf_viewer/vulkan_canvas.h
+    pdf_viewer/render_types.cpp pdf_viewer/render_types.h
+    pdf_viewer/rapidfuzz_amalgamated.hpp
+    pdf_viewer/synctex/synctex_parser.c pdf_viewer/synctex/synctex_parser.h
+    pdf_viewer/synctex/synctex_parser_utils.c pdf_viewer/synctex/synctex_parser_utils.h
+    pdf_viewer/touchui/TouchAudioButtons.cpp pdf_viewer/touchui/TouchAudioButtons.h
+    pdf_viewer/touchui/TouchCheckbox.cpp pdf_viewer/touchui/TouchCheckbox.h
+    pdf_viewer/touchui/TouchConfigMenu.cpp pdf_viewer/touchui/TouchConfigMenu.h
+    pdf_viewer/touchui/TouchCopyOptions.cpp pdf_viewer/touchui/TouchCopyOptions.h
+    pdf_viewer/touchui/TouchDeleteButton.cpp pdf_viewer/touchui/TouchDeleteButton.h
+    pdf_viewer/touchui/TouchDrawControls.cpp pdf_viewer/touchui/TouchDrawControls.h
+    pdf_viewer/touchui/TouchGenericButtons.cpp pdf_viewer/touchui/TouchGenericButtons.h
+    pdf_viewer/touchui/TouchHighlightButtons.cpp pdf_viewer/touchui/TouchHighlightButtons.h
+    pdf_viewer/touchui/TouchListView.cpp pdf_viewer/touchui/TouchListView.h
+    pdf_viewer/touchui/TouchMacroEditor.cpp pdf_viewer/touchui/TouchMacroEditor.h
+    pdf_viewer/touchui/TouchMainMenu.cpp pdf_viewer/touchui/TouchMainMenu.h
+    pdf_viewer/touchui/TouchMarkSelector.cpp pdf_viewer/touchui/TouchMarkSelector.h
+    pdf_viewer/touchui/TouchPageSelector.cpp pdf_viewer/touchui/TouchPageSelector.h
+    pdf_viewer/touchui/TouchRangeSelectUI.cpp pdf_viewer/touchui/TouchRangeSelectUI.h
+    pdf_viewer/touchui/TouchRectangleSelectUI.cpp pdf_viewer/touchui/TouchRectangleSelectUI.h
+    pdf_viewer/touchui/TouchSearchButtons.cpp pdf_viewer/touchui/TouchSearchButtons.h
+    pdf_viewer/touchui/TouchSettings.cpp pdf_viewer/touchui/TouchSettings.h
+    pdf_viewer/touchui/TouchSlider.cpp pdf_viewer/touchui/TouchSlider.h
+    pdf_viewer/touchui/TouchTextEdit.cpp pdf_viewer/touchui/TouchTextEdit.h
+    pdf_viewer/ui.cpp pdf_viewer/ui.h
+    pdf_viewer/utf8.h
+    pdf_viewer/utf8/checked.h
+    pdf_viewer/utf8/core.h
+    pdf_viewer/utf8/unchecked.h
+    pdf_viewer/utils.cpp pdf_viewer/utils.h
+)
+
+# Keep deprecated APIs out of application code without hiding any warnings.
+sioyek_enable_safety(sioyek_core)
+target_compile_definitions(sioyek_core PUBLIC QT_DISABLE_DEPRECATED_UP_TO=${SIOYEK_QT_API_VERSION})
+target_include_directories(sioyek_core PUBLIC
+    pdf_viewer
+    mupdf/include
+    ${SQLite3_INCLUDE_DIRS}
+)
+target_link_libraries(sioyek_core PUBLIC
+    Qt::Core
+    Qt::Gui
+    Qt::Network
+    Qt::GuiPrivate
+    Qt::QuickWidgets
+    Qt::Svg
+    Qt::TextToSpeech
+    Qt::Widgets
+    ${CMAKE_DL_LIBS}
+    mupdf
+    "${mupdf_out}/libmupdf-third.a"
+    "${mupdf_out}/libmupdf-threads.a"
+    ${SIOYEK_HARFBUZZ_LIBS}
+    ZLIB::ZLIB
+    JPEG::JPEG
+    Threads::Threads
+    m
+    fzf
+    ${SIOYEK_SQLITE_TARGET}
+)
+
+qt_add_executable(sioyek
+    resources.qrc
+    pdf_viewer/main.cpp
+)
+
+# Compile GLSL into embedded SPIR-V shader packages; no runtime shader compiler
+# or files from a previous Sioyek installation are needed.
+qt_add_shaders(sioyek sioyek_vulkan_shaders
+    PREFIX "/sioyek/vulkan"
+    BASE "pdf_viewer/shaders/vulkan"
+    NOGLSL NOHLSL NOMSL
+    FILES pdf_viewer/shaders/vulkan/canvas.vert pdf_viewer/shaders/vulkan/canvas.frag)
+
+sioyek_enable_safety(sioyek)
+target_link_libraries(sioyek PRIVATE sioyek_core)
 file(RELATIVE_PATH SIOYEK_RELATIVE_DATA_DIR
   "${CMAKE_INSTALL_FULL_BINDIR}" "${CMAKE_INSTALL_FULL_DATADIR}/sioyek")
 target_compile_definitions(sioyek PRIVATE
@@ -265,57 +264,9 @@ if(SIOYEK_BUILD_TESTS)
     qt_add_executable(sioyek_bug_regressions_test
       tests/bug_regressions.cpp
       resources.qrc
-      pdf_viewer/OpenWithApplication.cpp pdf_viewer/OpenWithApplication.h
-      pdf_viewer/RunGuard.cpp pdf_viewer/RunGuard.h
-      pdf_viewer/book.cpp pdf_viewer/book.h
-      pdf_viewer/checksum.cpp pdf_viewer/checksum.h
-      pdf_viewer/config.cpp pdf_viewer/config.h
-      pdf_viewer/coordinates.cpp pdf_viewer/coordinates.h
-      pdf_viewer/database.cpp pdf_viewer/database.h
-      pdf_viewer/document.cpp pdf_viewer/document.h
-      pdf_viewer/document_view.cpp pdf_viewer/document_view.h
-      pdf_viewer/input.cpp pdf_viewer/input.h
-      pdf_viewer/main_widget.cpp pdf_viewer/main_widget.h
-      pdf_viewer/mysortfilterproxymodel.cpp pdf_viewer/mysortfilterproxymodel.h
-      pdf_viewer/new_file_checker.cpp pdf_viewer/new_file_checker.h
-      pdf_viewer/path.cpp pdf_viewer/path.h
-      pdf_viewer/pdf_renderer.cpp pdf_viewer/pdf_renderer.h
-      pdf_viewer/pdf_view_widget.cpp pdf_viewer/pdf_view_widget.h
-      pdf_viewer/vulkan_canvas.cpp pdf_viewer/vulkan_canvas.h
-      pdf_viewer/render_types.cpp pdf_viewer/render_types.h
-      pdf_viewer/ui.cpp pdf_viewer/ui.h
-      pdf_viewer/utils.cpp pdf_viewer/utils.h
-      pdf_viewer/touchui/TouchAudioButtons.cpp pdf_viewer/touchui/TouchAudioButtons.h
-      pdf_viewer/touchui/TouchCheckbox.cpp pdf_viewer/touchui/TouchCheckbox.h
-      pdf_viewer/touchui/TouchConfigMenu.cpp pdf_viewer/touchui/TouchConfigMenu.h
-      pdf_viewer/touchui/TouchCopyOptions.cpp pdf_viewer/touchui/TouchCopyOptions.h
-      pdf_viewer/touchui/TouchDeleteButton.cpp pdf_viewer/touchui/TouchDeleteButton.h
-      pdf_viewer/touchui/TouchDrawControls.cpp pdf_viewer/touchui/TouchDrawControls.h
-      pdf_viewer/touchui/TouchGenericButtons.cpp pdf_viewer/touchui/TouchGenericButtons.h
-      pdf_viewer/touchui/TouchHighlightButtons.cpp pdf_viewer/touchui/TouchHighlightButtons.h
-      pdf_viewer/touchui/TouchListView.cpp pdf_viewer/touchui/TouchListView.h
-      pdf_viewer/touchui/TouchMacroEditor.cpp pdf_viewer/touchui/TouchMacroEditor.h
-      pdf_viewer/touchui/TouchMainMenu.cpp pdf_viewer/touchui/TouchMainMenu.h
-      pdf_viewer/touchui/TouchMarkSelector.cpp pdf_viewer/touchui/TouchMarkSelector.h
-      pdf_viewer/touchui/TouchPageSelector.cpp pdf_viewer/touchui/TouchPageSelector.h
-      pdf_viewer/touchui/TouchRangeSelectUI.cpp pdf_viewer/touchui/TouchRangeSelectUI.h
-      pdf_viewer/touchui/TouchRectangleSelectUI.cpp pdf_viewer/touchui/TouchRectangleSelectUI.h
-      pdf_viewer/touchui/TouchSearchButtons.cpp pdf_viewer/touchui/TouchSearchButtons.h
-      pdf_viewer/touchui/TouchSettings.cpp pdf_viewer/touchui/TouchSettings.h
-      pdf_viewer/touchui/TouchSlider.cpp pdf_viewer/touchui/TouchSlider.h
-      pdf_viewer/touchui/TouchTextEdit.cpp pdf_viewer/touchui/TouchTextEdit.h
-      pdf_viewer/synctex/synctex_parser.c pdf_viewer/synctex/synctex_parser.h
-      pdf_viewer/synctex/synctex_parser_utils.c pdf_viewer/synctex/synctex_parser_utils.h
     )
-    target_include_directories(sioyek_bug_regressions_test PRIVATE
-      pdf_viewer mupdf/include ${SQLite3_INCLUDE_DIRS})
-    target_link_libraries(sioyek_bug_regressions_test PRIVATE
-      Qt::Core Qt::Gui Qt::Network Qt::GuiPrivate Qt::QuickWidgets Qt::Svg Qt::TextToSpeech Qt::Widgets
-      ${CMAKE_DL_LIBS} mupdf "${mupdf_out}/libmupdf-third.a" "${mupdf_out}/libmupdf-threads.a"
-      ${SIOYEK_HARFBUZZ_LIBS} ZLIB::ZLIB JPEG::JPEG Threads::Threads m fzf ${SIOYEK_SQLITE_TARGET})
+    target_link_libraries(sioyek_bug_regressions_test PRIVATE sioyek_core)
     sioyek_enable_safety(sioyek_bug_regressions_test)
-    target_compile_definitions(sioyek_bug_regressions_test PRIVATE
-      QT_DISABLE_DEPRECATED_UP_TO=${SIOYEK_QT_API_VERSION})
     add_test(NAME bug_regressions COMMAND sioyek_bug_regressions_test)
   endif()
 endif()
