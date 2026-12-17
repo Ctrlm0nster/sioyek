@@ -42,7 +42,7 @@ class ScratchPad;
  */
 struct MarkedDataRect {
     DocumentRect rect; ///< Bounding rectangle in document space.
-    int type;          ///< Type identifier (e.g. figure, table, formula, reference).
+    int type = 0;      ///< Type identifier (e.g. figure, table, formula, reference).
 };
 
 /**
@@ -158,7 +158,7 @@ public:
 private:
     SceneResources scene_resources;
 
-    RenderHandle vertex_array_object;
+    RenderHandle vertex_array_object = 0;
     DocumentView* document_view = nullptr;
     ScratchPad* scratchpad = nullptr;
     PdfRenderer* pdf_renderer = nullptr;
@@ -189,7 +189,7 @@ private:
 
     std::optional<AbsoluteRect> character_highlight_rect = {};
     std::optional<AbsoluteRect> wrong_character_rect = {};
-    bool show_control_rect;
+    bool show_control_rect = false;
 
     std::optional<AbsoluteDocumentPos> underline = {};
     std::vector<DocumentRect> overview_highlights;
@@ -227,6 +227,17 @@ private:
     int reading_direction = 1;
     int last_lookahead_page = -1;
 
+    std::vector<NormalizedWindowPos> scratch_drawing_window_positions;
+    std::vector<float> scratch_drawing_coordinates;
+    std::vector<float> scratch_drawing_begin_point_coords;
+    std::vector<float> scratch_drawing_end_point_coords;
+
+    bool custom_color_matrix_valid = false;
+    float cached_custom_bg[3] = {};
+    float cached_custom_fg[3] = {};
+    float cached_custom_contrast = 0.0f;
+    float cached_custom_color_matrix[16] = {};
+
 protected:
     void initializeScene() override;
     void resizeScene(int w, int h) override;
@@ -263,7 +274,7 @@ public:
     float last_cache_zoom_level = -1;
     QDateTime last_scratchpad_update_datetime;
 
-    bool visible_drawing_mask[26];
+    bool visible_drawing_mask[26] = {};
     FreehandDrawing current_drawing;
     std::vector<FreehandDrawing> moving_drawings;
     std::vector<PixmapDrawing> moving_pixmaps;

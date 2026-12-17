@@ -10,12 +10,19 @@
 #include <deque>
 #include <mutex>
 #include <condition_variable>
+#include <atomic>
+#include <thread>
 
 #include <qnetworkaccessmanager.h>
 #include <qjsondocument.h>
 #include <qmainwindow.h>
 #include <qjsengine.h>
 #include <QElapsedTimer>
+#include <QDateTime>
+#include <QJsonObject>
+#include <QMap>
+#include <QStringList>
+#include <QVariant>
 
 #include "book.h"
 #include "input.h"
@@ -26,6 +33,7 @@ extern float HORIZONTAL_MOVE_AMOUNT;
 
 class SelectionIndicator;
 class QLocalSocket;
+class QFileSystemWatcher;
 class QLineEdit;
 class QTextEdit;
 class QTimer;
@@ -145,6 +153,102 @@ enum class PaperDownloadFinishedAction {
 
 // if we inherit from QWidget there are problems on high refresh rate smartphone displays
 struct WindowState;
+class MainWidget;
+
+struct AsyncWaitHandle {
+    virtual ~AsyncWaitHandle() = default;
+    virtual void cancel() = 0;
+};
+
+template <typename T>
+struct AsyncCallState : AsyncWaitHandle {
+    std::mutex mtx;
+    std::condition_variable cv;
+    bool is_done = false;
+    bool cancelled = false;
+    T value{};
+
+    void finish(T result) {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            value = std::move(result);
+            is_done = true;
+        }
+        cv.notify_all();
+    }
+
+    void cancel() override {
+        {
+            std::lock_guard<std::mutex> lock(mtx);
+            if (is_done) {
+                return;
+            }
+            cancelled = true;
+        }
+        cv.notify_all();
+    }
+
+    bool wait(std::atomic<bool>& alive) {
+        std::unique_lock<std::mutex> lock(mtx);
+        cv.wait(lock, [&]() { return is_done || cancelled || !alive.load(); });
+        return is_done;
+    }
+};
+
+struct JsHostState {
+    std::mutex widget_mutex;
+    MainWidget* main_widget = nullptr;
+    std::atomic<bool> alive{true};
+    std::atomic<bool> sync_js_evaluating{false};
+
+    std::mutex engine_mutex;
+    std::condition_variable engine_cv;
+    bool shutting_down_js_engines = false;
+    int idle_worker_count = 0;
+    QStringList cached_command_names;
+    std::deque<QString> pending_js_tasks;
+    std::vector<QJSEngine*> in_use_async_engines;
+    std::vector<std::thread> worker_threads;
+
+    std::mutex waits_mutex;
+    std::vector<std::weak_ptr<CommandCompletionState>> pending_macro_waits;
+    std::vector<std::weak_ptr<AsyncWaitHandle>> pending_async_waits;
+
+    std::mutex js_vars_mutex;
+    QMap<QString, QVariant> js_variables;
+
+    void register_async_wait(const std::shared_ptr<AsyncWaitHandle>& wait_handle);
+    void register_macro_wait(const std::shared_ptr<CommandCompletionState>& state);
+    void cancel_all_waits();
+};
+
+class SioyekJsApi : public QObject {
+    Q_OBJECT
+public:
+    explicit SioyekJsApi(std::shared_ptr<JsHostState> host, bool is_async, QObject* parent = nullptr);
+
+    Q_INVOKABLE QJsonObject get_json_state();
+    Q_INVOKABLE void set_state(QJsonObject state);
+    Q_INVOKABLE QJsonObject get_json_annotations();
+    Q_INVOKABLE void goto_offset(float x_offset, float y_offset);
+    Q_INVOKABLE QJsonObject absolute_to_window_rect_json(QJsonObject absolute_rect_json);
+    Q_INVOKABLE void screenshot_js(QString file_path, QJsonObject window_rect);
+    Q_INVOKABLE void framebuffer_screenshot_js(QString file_path, QJsonObject window_rect);
+    Q_INVOKABLE QString perform_network_request_with_headers(QString method, QString url, QJsonObject headers, QJsonObject request);
+    Q_INVOKABLE void copy_text_to_clipboard(QString str);
+    Q_INVOKABLE QString run_macro_on_main_thread(QString macro_string, bool wait_for_result = true, int target_window_id = -1);
+    Q_INVOKABLE QString perform_network_request(QString url);
+    Q_INVOKABLE QString read_file(QString path, bool encode_base_64 = false);
+    Q_INVOKABLE QString execute_macro_sync(QString macro);
+    Q_INVOKABLE void set_variable(QString name, QVariant var);
+    Q_INVOKABLE QVariant get_variable(QString name);
+    Q_INVOKABLE QString get_environment_variable(QString name);
+    Q_INVOKABLE void ensure_player_state(QString state);
+
+private:
+    std::shared_ptr<JsHostState> host_;
+    bool is_async_ = false;
+};
 
 /**
  * @class MainWidget
@@ -307,6 +411,12 @@ public:
     // set to be INTERVAL_TIME (which is 200ms at the time of writing this comment), however, it is set to a much
     // lower value when in smooth scroll mode or when user flicks a document in touch mode
     QTimer* validation_interval_timer = nullptr;
+    QFileSystemWatcher* doc_file_watcher = nullptr;
+    std::wstring watched_doc_path;
+    QString watched_doc_file;
+    QString watched_doc_dir;
+    bool watched_doc_dirty = false;
+    QDateTime last_seen_doc_edit_time;
     QDateTime last_persistance_datetime;
     std::wstring cached_periodic_commands_source;
     QStringList cached_periodic_commands;
@@ -364,8 +474,6 @@ public:
 
     int main_window_width = 0;
     int main_window_height = 0;
-
-    QMap<QString, QVariant> js_variables;
 
     QWidget* text_command_line_edit_container = nullptr;
     QLabel* text_command_line_edit_label = nullptr;
@@ -431,13 +539,7 @@ public:
     QElapsedTimer movement_timer;
 
     QJSEngine* sync_js_engine = nullptr;
-    std::vector<QJSEngine*> available_async_engines;
-    std::mutex available_engine_mutex;
-    std::condition_variable available_engine_cv;
-    bool shutting_down_js_engines = false;
-    int num_js_engines = 0;
-    std::mutex macro_wait_mutex;
-    std::vector<std::weak_ptr<CommandCompletionState>> pending_macro_waits;
+    std::shared_ptr<JsHostState> js_host;
     std::shared_ptr<std::atomic<bool>> alive_flag = std::make_shared<std::atomic<bool>>(true);
 
     bool main_document_view_has_document();
@@ -934,7 +1036,7 @@ public:
     void scan_new_files_from_scan_directory();
     void export_python_api();
     QJSEngine* take_js_engine(bool async);
-    void release_async_js_engine(QJSEngine* engine);
+    void sync_watched_document();
 
     QJSValue export_javascript_api(QJSEngine& engine, bool is_async);
     void show_custom_option_list(std::vector<std::wstring> option_list);

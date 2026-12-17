@@ -23,6 +23,10 @@
 #include <unordered_map>
 #include <optional>
 #include <memory>
+#include <algorithm>
+#include <cmath>
+#include <thread>
+#include <unordered_set>
 #include <cctype>
 #include <cstdlib>
 #include <qpainterpath.h>
@@ -30,7 +34,10 @@
 #include <qapplication.h>
 #include <qboxlayout.h>
 #include <qdatetime.h>
+#include <qdir.h>
 #include <qfile.h>
+#include <QFileInfo>
+#include <QFileSystemWatcher>
 #include <qdrag.h>
 #include <qmenu.h>
 #include <QThread>
@@ -891,6 +898,8 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     should_quit(should_quit_ptr),
     command_manager(command_manager)
 {
+    js_host = std::make_shared<JsHostState>();
+    js_host->main_widget = this;
     movement_timer.start();
     window_id = next_window_id;
     next_window_id++;
@@ -1030,6 +1039,31 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     // todo: make interval time configurable
     validation_interval_timer = new QTimer(this);
     validation_interval_timer->setInterval(INTERVAL_TIME);
+    doc_file_watcher = new QFileSystemWatcher(this);
+    connect(doc_file_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString& path) {
+        if (path == watched_doc_file) {
+            watched_doc_dirty = true;
+            if (QFileInfo::exists(watched_doc_file) && !doc_file_watcher->files().contains(watched_doc_file)) {
+                doc_file_watcher->addPath(watched_doc_file);
+            }
+        }
+    });
+    connect(doc_file_watcher, &QFileSystemWatcher::directoryChanged, this, [this](const QString& dir) {
+        if (dir == watched_doc_dir && !watched_doc_file.isEmpty()) {
+            if (QFileInfo::exists(watched_doc_file)) {
+                if (!doc_file_watcher->files().contains(watched_doc_file)) {
+                    doc_file_watcher->addPath(watched_doc_file);
+                    watched_doc_dirty = true;
+                }
+                else {
+                    QDateTime mtime = QFileInfo(watched_doc_file).lastModified();
+                    if (mtime.isValid() && mtime != last_seen_doc_edit_time) {
+                        watched_doc_dirty = true;
+                    }
+                }
+            }
+        }
+    });
     last_persistance_datetime = QDateTime::currentDateTime();
 
     QObject::connect(&network_manager, &QNetworkAccessManager::finished, [this](QNetworkReply* reply) {
@@ -1255,25 +1289,39 @@ MainWidget::MainWidget(fz_context* mupdf_context,
         }
 
         // detect if the document file has changed and if so, reload the document
-        if (main_document_view != nullptr) {
-            Document* doc = nullptr;
-            if ((doc = main_document_view->get_document()) != nullptr) {
-
-                // Wait until a safe amount of time has passed since the last time the file was updated on the filesystem
-                // this is because LaTeX software frequently puts PDF files in an invalid state while it is being made in
-                // multiple passes.
-                if ((doc->get_milies_since_last_document_update_time() > (doc->get_milies_since_last_edit_time())) &&
-                    (doc->get_milies_since_last_edit_time() > RELOAD_INTERVAL_MILISECONDS)) {
-
-                    if (is_doc_valid(this->mupdf_context, utf8_encode(doc->get_path()))) {
-                        pop_all_widgets();
-                        doc->reload();
-                        // update all the main_widgets that are using this document
-                        for (auto window : windows) {
-                            if (window->doc() == doc) {
-                                window->pdf_renderer->clear_cache();
-                                window->main_document_view->fill_cached_virtual_rects(true);
-                                window->invalidate_render();
+        sync_watched_document();
+        if (watched_doc_dirty && main_document_view != nullptr) {
+            Document* watched_doc = main_document_view->get_document();
+            if (watched_doc != nullptr) {
+                QFileInfo info(watched_doc_file);
+                QDateTime mtime = info.lastModified();
+                if (mtime.isValid()) {
+                    QDateTime now = QDateTime::currentDateTime();
+                    qint64 ms_since_edit = mtime.msecsTo(now);
+                    qint64 ms_since_update = static_cast<qint64>(watched_doc->get_milies_since_last_document_update_time());
+                    if (ms_since_update <= ms_since_edit) {
+                        last_seen_doc_edit_time = mtime;
+                        watched_doc_dirty = false;
+                    }
+                    else if (ms_since_edit > RELOAD_INTERVAL_MILISECONDS) {
+                        last_seen_doc_edit_time = mtime;
+                        watched_doc_dirty = false;
+                        // Wait until a safe amount of time has passed since the last time the file was updated on the filesystem
+                        // this is because LaTeX software frequently puts PDF files in an invalid state while it is being made in
+                        // multiple passes.
+                        if (is_doc_valid(this->mupdf_context, utf8_encode(watched_doc->get_path()))) {
+                            pop_all_widgets();
+                            watched_doc->reload();
+                            if (QFileInfo::exists(watched_doc_file) && !doc_file_watcher->files().contains(watched_doc_file)) {
+                                doc_file_watcher->addPath(watched_doc_file);
+                            }
+                            // update all the main_widgets that are using this document
+                            for (auto window : windows) {
+                                if (window->doc() == watched_doc) {
+                                    window->pdf_renderer->clear_cache();
+                                    window->main_document_view->fill_cached_virtual_rects(true);
+                                    window->invalidate_render();
+                                }
                             }
                         }
                     }
@@ -1305,11 +1353,16 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     scroll_bar->setMaximum(MAX_SCROLLBAR);
 
     scroll_bar->connect(scroll_bar, &QScrollBar::actionTriggered, [this](int action) {
+        (void)action;
         int value = scroll_bar->value();
         if (main_document_view_has_document()) {
-            float offset = doc()->max_y_offset() * value / static_cast<float>(scroll_bar->maximum());
-            main_document_view->set_offset_y(offset);
-            validate_render();
+            float max_offset = doc()->max_y_offset();
+            int max_sb = scroll_bar->maximum();
+            if (std::isfinite(max_offset) && max_offset > 0.0f && max_sb > 0) {
+                float offset = max_offset * value / static_cast<float>(max_sb);
+                main_document_view->set_offset_y(offset);
+                validate_render();
+            }
         }
         });
 
@@ -1336,20 +1389,33 @@ MainWidget::MainWidget(fz_context* mupdf_context,
 
 MainWidget::~MainWidget() {
     *alive_flag = false;
-    {
-        std::lock_guard<std::mutex> lock(available_engine_mutex);
-        shutting_down_js_engines = true;
-    }
-    available_engine_cv.notify_all();
-    {
-        std::vector<std::weak_ptr<CommandCompletionState>> macro_waits;
+    if (js_host) {
         {
-            std::lock_guard<std::mutex> lock(macro_wait_mutex);
-            macro_waits.swap(pending_macro_waits);
+            std::lock_guard<std::mutex> lock(js_host->widget_mutex);
+            js_host->main_widget = nullptr;
+            js_host->alive.store(false);
         }
-        for (const auto& weak_state : macro_waits) {
-            if (auto state = weak_state.lock()) {
-                state->cancel();
+        {
+            std::lock_guard<std::mutex> lock(js_host->engine_mutex);
+            js_host->shutting_down_js_engines = true;
+            js_host->pending_js_tasks.clear();
+            for (QJSEngine* eng : js_host->in_use_async_engines) {
+                if (eng != nullptr) {
+                    eng->setInterrupted(true);
+                }
+            }
+        }
+        js_host->engine_cv.notify_all();
+        js_host->cancel_all_waits();
+
+        std::vector<std::thread> threads_to_join;
+        {
+            std::lock_guard<std::mutex> lock(js_host->engine_mutex);
+            threads_to_join.swap(js_host->worker_threads);
+        }
+        for (auto& worker : threads_to_join) {
+            if (worker.joinable()) {
+                worker.join();
             }
         }
     }
@@ -1365,13 +1431,15 @@ MainWidget::~MainWidget() {
     }
 
     if (sync_js_engine != nullptr) {
-        sync_js_engine->collectGarbage();
-        delete sync_js_engine;
-    }
-
-    for (int i = 0; i < available_async_engines.size(); i++) {
-        available_async_engines[i]->collectGarbage();
-        delete available_async_engines[i];
+        if (js_host && js_host->sync_js_evaluating.load()) {
+            sync_js_engine->setInterrupted(true);
+            sync_js_engine->deleteLater();
+        }
+        else {
+            sync_js_engine->collectGarbage();
+            delete sync_js_engine;
+        }
+        sync_js_engine = nullptr;
     }
 
     // DocumentManager owns documents; this window owns only its view objects.
@@ -5147,10 +5215,60 @@ int MainWidget::get_current_monitor_height() {
     }
 }
 
+void MainWidget::sync_watched_document() {
+    Document* current_doc = (main_document_view != nullptr) ? main_document_view->get_document() : nullptr;
+    std::wstring current_path = current_doc ? current_doc->get_path() : std::wstring();
+    if (current_path == watched_doc_path) {
+        return;
+    }
+
+    if (doc_file_watcher != nullptr) {
+        if (!watched_doc_file.isEmpty()) {
+            doc_file_watcher->removePath(watched_doc_file);
+        }
+        if (!watched_doc_dir.isEmpty()) {
+            doc_file_watcher->removePath(watched_doc_dir);
+        }
+    }
+
+    watched_doc_path = std::move(current_path);
+    watched_doc_file.clear();
+    watched_doc_dir.clear();
+    watched_doc_dirty = false;
+    last_seen_doc_edit_time = QDateTime();
+
+    if (current_doc == nullptr || watched_doc_path.empty() || doc_file_watcher == nullptr) {
+        return;
+    }
+
+    watched_doc_file = QString::fromStdWString(watched_doc_path);
+    QFileInfo info(watched_doc_file);
+    QString dir_path = info.absolutePath();
+    if (!dir_path.isEmpty() && QDir(dir_path).exists()) {
+        watched_doc_dir = dir_path;
+        doc_file_watcher->addPath(watched_doc_dir);
+    }
+    if (info.exists()) {
+        last_seen_doc_edit_time = info.lastModified();
+        doc_file_watcher->addPath(watched_doc_file);
+        if (last_seen_doc_edit_time.isValid()) {
+            qint64 ms_since_edit = last_seen_doc_edit_time.msecsTo(QDateTime::currentDateTime());
+            qint64 ms_since_update = static_cast<qint64>(current_doc->get_milies_since_last_document_update_time());
+            if (ms_since_update > ms_since_edit) {
+                watched_doc_dirty = true;
+            }
+        }
+    }
+}
+
 void MainWidget::reload(bool flush) {
     pdf_renderer->delete_old_pages(flush, true);
     if (doc()) {
         doc()->reload();
+        if (doc_file_watcher != nullptr && !watched_doc_file.isEmpty() &&
+            QFileInfo::exists(watched_doc_file) && !doc_file_watcher->files().contains(watched_doc_file)) {
+            doc_file_watcher->addPath(watched_doc_file);
+        }
     }
 }
 
@@ -5380,9 +5498,18 @@ void MainWidget::toggle_scrollbar() {
 }
 
 void MainWidget::update_scrollbar() {
-    if (main_document_view_has_document()) {
+    if (main_document_view_has_document() && scroll_bar != nullptr) {
+        float max_offset = doc()->max_y_offset();
+        if (!std::isfinite(max_offset) || max_offset <= 0.0f) {
+            scroll_bar->setValue(0);
+            return;
+        }
         float offset = main_document_view->get_offset_y();
-        int scroll = static_cast<int>(MAX_SCROLLBAR * offset / doc()->max_y_offset());
+        float ratio = std::clamp(offset / max_offset, 0.0f, 1.0f);
+        if (!std::isfinite(ratio)) {
+            ratio = 0.0f;
+        }
+        int scroll = static_cast<int>(MAX_SCROLLBAR * ratio);
         scroll_bar->setValue(scroll);
     }
 }
@@ -5606,7 +5733,7 @@ bool MainWidget::is_rect_visible(DocumentRect rect) {
 
 void MainWidget::set_mark_in_current_location(char symbol) {
     // it is a global mark, we delete other marks with the same symbol from database and add the new mark
-    if (isupper(symbol)) {
+    if (std::isupper(static_cast<unsigned char>(symbol))) {
         db_manager->delete_mark_with_symbol(symbol);
         // we should also delete the cached marks
         document_manager->delete_global_mark(symbol);
@@ -5622,7 +5749,7 @@ void MainWidget::goto_mark(char symbol) {
     if (symbol == '`' || symbol == '\'') {
         return_to_last_visual_mark();
     }
-    else if (isupper(symbol)) { // global mark
+    else if (std::isupper(static_cast<unsigned char>(symbol))) { // global mark
         std::vector<std::pair<std::string, float>> mark_vector;
         db_manager->select_global_mark(symbol, mark_vector);
         if (mark_vector.size() > 0) {
@@ -5908,7 +6035,7 @@ void MainWidget::handle_show_marks() {
 
     for (const auto& mark : marks) {
         std::wstring mark_type_string = L"";
-        if (isupper(mark.symbol)) {
+        if (std::isupper(static_cast<unsigned char>(mark.symbol))) {
             mark_type_string = L"[G]";
         }
         else {
@@ -8165,7 +8292,7 @@ QNetworkReply* MainWidget::download_paper_with_url(std::wstring paper_url_, bool
 }
 
 bool MainWidget::is_network_manager_running(bool* is_downloading) {
-    auto children = network_manager.findChildren<QNetworkReply*>();
+    const auto children = network_manager.findChildren<QNetworkReply*>(Qt::FindDirectChildrenOnly);
     for (int i = 0; i < children.size(); i++) {
         if (children.at(i)->isRunning()) {
             if (is_downloading) {
@@ -9213,45 +9340,41 @@ void MainWidget::update_pending_download_portals() {
 }
 
 void MainWidget::cleanup_expired_pending_portals() {
-    std::vector<int> indices_to_delete;
+    if (pending_download_portals.empty() || !current_widget_stack.empty()) {
+        return;
+    }
 
-    if ((pending_download_portals.size() > 0) && (current_widget_stack.size() == 0)) {
-        auto children_ = network_manager.findChildren<QNetworkReply*>();
-        QList<QNetworkReply*> children;
-
-        for (int i = 0; i < children_.size(); i++) {
-            if (children_[i]->isRunning()) {
-                children.append(children_[i]);
-            }
-        }
-
-        for (int i = 0; i < pending_download_portals.size(); i++) {
-            auto paper_name = pending_download_portals[i].paper_name;
-            bool still_pending = false;
-            //network_manager.
-            for (int i = 0; i < children.size(); i++) {
-                if (children[i]->property("sioyek_paper_name").toString().toStdWString() == paper_name) {
-                    still_pending = true;
-                }
-            }
-            if (!still_pending) {
-                if (pending_download_portals[i].marked) {
-                    indices_to_delete.push_back(i);
-                }
-                else {
-                    pending_download_portals[i].marked = true;
-                }
+    const auto replies = network_manager.findChildren<QNetworkReply*>(Qt::FindDirectChildrenOnly);
+    std::unordered_set<std::wstring> active_paper_names;
+    for (QNetworkReply* reply : replies) {
+        if (reply && reply->isRunning()) {
+            QVariant paper_name_var = reply->property("sioyek_paper_name");
+            if (!paper_name_var.isNull()) {
+                active_paper_names.insert(paper_name_var.toString().toStdWString());
             }
         }
     }
-    if (indices_to_delete.size() > 0) {
+
+    std::vector<int> indices_to_delete;
+    for (size_t i = 0; i < pending_download_portals.size(); i++) {
+        const bool still_pending = active_paper_names.find(pending_download_portals[i].paper_name) != active_paper_names.end();
+        if (!still_pending) {
+            if (pending_download_portals[i].marked) {
+                indices_to_delete.push_back(static_cast<int>(i));
+            }
+            else {
+                pending_download_portals[i].marked = true;
+            }
+        }
+    }
+
+    if (!indices_to_delete.empty()) {
         update_pending_portal_indices_after_removed_indices(indices_to_delete);
-        for (int i = indices_to_delete.size() - 1; i >= 0; i--) {
+        for (int i = static_cast<int>(indices_to_delete.size()) - 1; i >= 0; i--) {
             pending_download_portals.erase(pending_download_portals.begin() + indices_to_delete[i]);
         }
         update_pending_download_portals();
     }
-
 }
 
 int MainWidget::get_pending_portal_index_at_pos(AbsoluteDocumentPos abspos) {
@@ -9526,68 +9649,433 @@ void MainWidget::set_overview_page(std::optional<OverviewState> overview) {
     render_widget->set_overview_page(overview);
 }
 
-QJSEngine* MainWidget::take_js_engine(bool async) {
-    //std::lock_guard guard(available_engine_mutex);
-    if (!async) {
-        if (sync_js_engine != nullptr) {
-            return sync_js_engine;
-        }
-
-        auto js_engine = new QJSEngine();
-        js_engine->installExtensions(QJSEngine::ConsoleExtension);
-
-        QJSValue sioyek_object = js_engine->newQObject(this);
-        js_engine->setObjectOwnership(this, QJSEngine::CppOwnership);
-
-        js_engine->globalObject().setProperty("sioyek_api", sioyek_object);
-        js_engine->globalObject().setProperty("sioyek", export_javascript_api(*js_engine, false));
-        sync_js_engine = js_engine;
-        return sync_js_engine;
-
-    }
-    std::unique_lock<std::mutex> lock(available_engine_mutex);
-    available_engine_cv.wait(lock, [this]() {
-        return shutting_down_js_engines || !alive_flag->load() ||
-               num_js_engines <= 4 || !available_async_engines.empty();
-    });
-
-    if (shutting_down_js_engines || !alive_flag->load()) {
-        return nullptr;
-    }
-
-    if (available_async_engines.size() > 0) {
-        auto res = available_async_engines.back();
-        available_async_engines.pop_back();
-        return res;
-    }
-
-    auto js_engine = new QJSEngine();
-    js_engine->installExtensions(QJSEngine::ConsoleExtension);
-    num_js_engines++;
-
-    lock.unlock();
-
-    QJSValue sioyek_object = js_engine->newQObject(this);
-    js_engine->setObjectOwnership(this, QJSEngine::CppOwnership);
-
-    js_engine->globalObject().setProperty("sioyek_api", sioyek_object);
-    js_engine->globalObject().setProperty("sioyek", export_javascript_api(*js_engine, true));
-    return js_engine;
+void JsHostState::register_async_wait(const std::shared_ptr<AsyncWaitHandle>& wait_handle) {
+    if (!wait_handle) return;
+    std::lock_guard<std::mutex> lock(waits_mutex);
+    pending_async_waits.erase(
+        std::remove_if(pending_async_waits.begin(), pending_async_waits.end(),
+                       [](const std::weak_ptr<AsyncWaitHandle>& w) { return w.expired(); }),
+        pending_async_waits.end());
+    pending_async_waits.push_back(wait_handle);
 }
 
-void MainWidget::release_async_js_engine(QJSEngine* engine) {
+void JsHostState::register_macro_wait(const std::shared_ptr<CommandCompletionState>& state) {
+    if (!state) return;
+    std::lock_guard<std::mutex> lock(waits_mutex);
+    pending_macro_waits.erase(
+        std::remove_if(pending_macro_waits.begin(), pending_macro_waits.end(),
+                       [](const std::weak_ptr<CommandCompletionState>& w) { return w.expired(); }),
+        pending_macro_waits.end());
+    pending_macro_waits.push_back(state);
+}
+
+void JsHostState::cancel_all_waits() {
+    std::vector<std::weak_ptr<CommandCompletionState>> macro_waits;
+    std::vector<std::weak_ptr<AsyncWaitHandle>> async_waits;
     {
-        std::lock_guard guard(available_engine_mutex);
-        available_async_engines.push_back(engine);
+        std::lock_guard<std::mutex> lock(waits_mutex);
+        macro_waits.swap(pending_macro_waits);
+        async_waits.swap(pending_async_waits);
     }
-    available_engine_cv.notify_one();
+    for (const auto& weak_state : macro_waits) {
+        if (auto state = weak_state.lock()) {
+            state->cancel();
+        }
+    }
+    for (const auto& weak_wait : async_waits) {
+        if (auto wait_handle = weak_wait.lock()) {
+            wait_handle->cancel();
+        }
+    }
 }
 
-QJSValue MainWidget::export_javascript_api(QJSEngine& engine, bool is_async){
+template <typename T, typename Fn>
+static T invoke_on_main_thread(const std::shared_ptr<JsHostState>& host, T fallback, Fn&& fn) {
+    if (!host || !host->alive.load()) {
+        return fallback;
+    }
 
+    auto state = std::make_shared<AsyncCallState<T>>();
+    host->register_async_wait(state);
+
+    {
+        std::unique_lock<std::mutex> lock(host->widget_mutex);
+        MainWidget* mw = host->main_widget;
+        if (!mw || !host->alive.load()) {
+            return fallback;
+        }
+        if (QThread::currentThread() == mw->thread()) {
+            lock.unlock();
+            return fn(mw);
+        }
+        bool queued = QMetaObject::invokeMethod(mw, [mw, state, fn = std::forward<Fn>(fn)]() mutable {
+            state->finish(fn(mw));
+        }, Qt::QueuedConnection);
+        if (!queued) {
+            return fallback;
+        }
+    }
+
+    if (!state->wait(host->alive)) {
+        return fallback;
+    }
+    return std::move(state->value);
+}
+
+template <typename Fn>
+static void invoke_void_on_main_thread(const std::shared_ptr<JsHostState>& host, Fn&& fn) {
+    if (!host || !host->alive.load()) {
+        return;
+    }
+
+    auto state = std::make_shared<AsyncCallState<bool>>();
+    host->register_async_wait(state);
+
+    {
+        std::unique_lock<std::mutex> lock(host->widget_mutex);
+        MainWidget* mw = host->main_widget;
+        if (!mw || !host->alive.load()) {
+            return;
+        }
+        if (QThread::currentThread() == mw->thread()) {
+            lock.unlock();
+            fn(mw);
+            return;
+        }
+        bool queued = QMetaObject::invokeMethod(mw, [mw, state, fn = std::forward<Fn>(fn)]() mutable {
+            fn(mw);
+            state->finish(true);
+        }, Qt::QueuedConnection);
+        if (!queued) {
+            return;
+        }
+    }
+
+    state->wait(host->alive);
+}
+
+static QString run_macro_on_main_thread_impl(const std::shared_ptr<JsHostState>& host, QString macro_string, bool wait_for_result, int target_window_id) {
+    if (!host || !host->alive.load()) {
+        return "";
+    }
+
+    if (wait_for_result) {
+        auto state = std::make_shared<CommandCompletionState>();
+        host->register_macro_wait(state);
+        {
+            std::unique_lock<std::mutex> lock(host->widget_mutex);
+            MainWidget* mw = host->main_widget;
+            if (!mw || !host->alive.load()) {
+                return "";
+            }
+            if (QThread::currentThread() == mw->thread()) {
+                lock.unlock();
+                MainWidget* target = (target_window_id == -1) ? mw : get_window_with_window_id(target_window_id);
+                if (target == nullptr) {
+                    return "";
+                }
+                return target->execute_macro_sync(macro_string);
+            }
+            bool queued = QMetaObject::invokeMethod(mw, [mw, macro_string, target_window_id, state]() {
+                MainWidget* target = (target_window_id == -1) ? mw : get_window_with_window_id(target_window_id);
+                if (target == nullptr) {
+                    state->cancel();
+                    return;
+                }
+                if (target != mw && target->js_host) {
+                    target->js_host->register_macro_wait(state);
+                }
+                target->execute_macro_with_state(macro_string, state);
+            }, Qt::QueuedConnection);
+            if (!queued) {
+                return "";
+            }
+        }
+        std::unique_lock<std::mutex> lock(state->mtx);
+        state->cv.wait(lock, [&]() {
+            return state->is_done || state->cancelled || !host->alive.load();
+        });
+        return state->is_done ? QString::fromStdWString(state->result) : "";
+    }
+    else {
+        std::unique_lock<std::mutex> lock(host->widget_mutex);
+        MainWidget* mw = host->main_widget;
+        if (!mw || !host->alive.load()) {
+            return "";
+        }
+        if (QThread::currentThread() == mw->thread()) {
+            lock.unlock();
+            MainWidget* target = (target_window_id == -1) ? mw : get_window_with_window_id(target_window_id);
+            if (target != nullptr) {
+                target->execute_macro_with_state(macro_string, nullptr);
+            }
+            return "";
+        }
+        QMetaObject::invokeMethod(mw, [mw, macro_string, target_window_id]() {
+            MainWidget* target = (target_window_id == -1) ? mw : get_window_with_window_id(target_window_id);
+            if (target != nullptr) {
+                target->execute_macro_with_state(macro_string, nullptr);
+            }
+        }, Qt::QueuedConnection);
+        return "";
+    }
+}
+
+static QString read_file_impl(const std::shared_ptr<JsHostState>& host, QString path, bool encode_base_64) {
+    return invoke_on_main_thread<QString>(host, QString(), [path, encode_base_64](MainWidget*) {
+        QString out;
+        QFile file(path);
+        if (file.open(QIODeviceBase::ReadOnly)) {
+            if (!encode_base_64) {
+                out = QString::fromUtf8(file.readAll());
+            }
+            else {
+                QByteArray data = file.readAll();
+                out = QString::fromUtf8(data.toBase64());
+            }
+        }
+        return out;
+    });
+}
+
+static QString perform_network_request_impl(const std::shared_ptr<JsHostState>& host, QString url) {
+    if (!host || !host->alive.load()) {
+        return "";
+    }
+
+    {
+        std::unique_lock<std::mutex> lock(host->widget_mutex);
+        MainWidget* mw = host->main_widget;
+        if (!mw || !host->alive.load()) {
+            return "";
+        }
+        if (QThread::currentThread() == mw->thread()) {
+            lock.unlock();
+            QNetworkRequest req;
+            req.setUrl(QUrl(url));
+            QPointer<QNetworkReply> reply(mw->network_manager.get(req));
+            if (!reply) {
+                return "";
+            }
+            reply->setProperty("sioyek_js_extension", "true");
+            QEventLoop loop;
+            QByteArray buffer;
+            QObject::connect(reply, &QNetworkReply::readyRead, &loop, [reply, &buffer]() {
+                if (reply) {
+                    buffer.append(reply->readAll());
+                }
+            });
+            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+            QObject::connect(reply, &QNetworkReply::destroyed, &loop, &QEventLoop::quit);
+            QObject::connect(mw, &QObject::destroyed, &loop, &QEventLoop::quit);
+            loop.exec();
+            if (!host->alive.load()) {
+                return "";
+            }
+            if (reply) {
+                buffer.append(reply->readAll());
+                reply->deleteLater();
+            }
+            return QString::fromUtf8(buffer);
+        }
+    }
+
+    auto state = std::make_shared<AsyncCallState<QString>>();
+    host->register_async_wait(state);
+    {
+        std::lock_guard<std::mutex> lock(host->widget_mutex);
+        MainWidget* mw = host->main_widget;
+        if (!mw || !host->alive.load()) {
+            return "";
+        }
+        bool queued = QMetaObject::invokeMethod(mw, [host, mw, state, url]() {
+            if (!host->alive.load()) {
+                state->cancel();
+                return;
+            }
+            QNetworkRequest req;
+            req.setUrl(QUrl(url));
+            QNetworkReply* reply = mw->network_manager.get(req);
+            if (!reply) {
+                state->cancel();
+                return;
+            }
+            reply->setProperty("sioyek_js_extension", "true");
+            auto buffer = std::make_shared<QByteArray>();
+            QObject::connect(reply, &QNetworkReply::readyRead, reply, [reply, buffer]() {
+                buffer->append(reply->readAll());
+            });
+            QObject::connect(reply, &QNetworkReply::finished, reply, [state, reply, buffer]() {
+                buffer->append(reply->readAll());
+                reply->deleteLater();
+                state->finish(QString::fromUtf8(*buffer));
+            });
+            QObject::connect(reply, &QNetworkReply::destroyed, [state]() {
+                state->cancel();
+            });
+        }, Qt::QueuedConnection);
+        if (!queued) {
+            return "";
+        }
+    }
+
+    if (!state->wait(host->alive)) {
+        return "";
+    }
+    return std::move(state->value);
+}
+
+static QString perform_network_request_with_headers_impl(
+    const std::shared_ptr<JsHostState>& host,
+    QString method,
+    QString url,
+    QJsonObject headers,
+    QJsonObject request,
+    bool* is_done = nullptr,
+    QByteArray* response = nullptr)
+{
+    if (!host || !host->alive.load()) {
+        if (is_done) {
+            *is_done = true;
+        }
+        return "";
+    }
+
+    {
+        std::unique_lock<std::mutex> lock(host->widget_mutex);
+        MainWidget* mw = host->main_widget;
+        if (!mw || !host->alive.load()) {
+            if (is_done) {
+                *is_done = true;
+            }
+            return "";
+        }
+        if (QThread::currentThread() == mw->thread()) {
+            lock.unlock();
+            QNetworkRequest req;
+            const QStringList header_keys = headers.keys();
+            for (const auto& header : header_keys) {
+                req.setRawHeader(header.toUtf8(), headers[header].toString().toUtf8());
+            }
+            req.setUrl(QUrl(url));
+            QByteArray req_bytes = QJsonDocument(request).toJson();
+            QPointer<QNetworkReply> reply;
+            if (method.toLower() == "post") {
+                reply = mw->network_manager.post(req, req_bytes);
+            }
+            else {
+                reply = mw->network_manager.get(req, req_bytes);
+            }
+            if (!reply) {
+                if (is_done) {
+                    *is_done = true;
+                }
+                return "";
+            }
+            reply->setProperty("sioyek_js_extension", true);
+
+            QEventLoop loop;
+            QByteArray buffer;
+            QObject::connect(reply, &QNetworkReply::readyRead, &loop, [reply, &buffer]() {
+                if (reply) {
+                    buffer.append(reply->readAll());
+                }
+            });
+            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
+            QObject::connect(reply, &QNetworkReply::destroyed, &loop, &QEventLoop::quit);
+            QObject::connect(mw, &QObject::destroyed, &loop, &QEventLoop::quit);
+            loop.exec();
+            if (!host->alive.load()) {
+                if (is_done) {
+                    *is_done = true;
+                }
+                return "";
+            }
+            if (reply) {
+                buffer.append(reply->readAll());
+                reply->deleteLater();
+            }
+            if (is_done) {
+                if (response) {
+                    *response = std::move(buffer);
+                }
+                *is_done = true;
+                return "";
+            }
+            return QString::fromUtf8(buffer);
+        }
+    }
+
+    auto state = std::make_shared<AsyncCallState<QByteArray>>();
+    host->register_async_wait(state);
+    {
+        std::lock_guard<std::mutex> lock(host->widget_mutex);
+        MainWidget* mw = host->main_widget;
+        if (!mw || !host->alive.load()) {
+            if (is_done) {
+                *is_done = true;
+            }
+            return "";
+        }
+        bool queued = QMetaObject::invokeMethod(mw, [host, mw, state, method, url, headers, request]() {
+            if (!host->alive.load()) {
+                state->cancel();
+                return;
+            }
+            QNetworkRequest req;
+            const QStringList header_keys = headers.keys();
+            for (const auto& header : header_keys) {
+                req.setRawHeader(header.toUtf8(), headers[header].toString().toUtf8());
+            }
+            req.setUrl(QUrl(url));
+            QByteArray req_bytes = QJsonDocument(request).toJson();
+            QNetworkReply* reply = nullptr;
+            if (method.toLower() == "post") {
+                reply = mw->network_manager.post(req, req_bytes);
+            }
+            else {
+                reply = mw->network_manager.get(req, req_bytes);
+            }
+            if (!reply) {
+                state->cancel();
+                return;
+            }
+            reply->setProperty("sioyek_js_extension", true);
+            auto buffer = std::make_shared<QByteArray>();
+            QObject::connect(reply, &QNetworkReply::readyRead, reply, [reply, buffer]() {
+                buffer->append(reply->readAll());
+            });
+            QObject::connect(reply, &QNetworkReply::finished, reply, [state, reply, buffer]() {
+                buffer->append(reply->readAll());
+                reply->deleteLater();
+                state->finish(std::move(*buffer));
+            });
+            QObject::connect(reply, &QNetworkReply::destroyed, [state]() {
+                state->cancel();
+            });
+        }, Qt::QueuedConnection);
+        if (!queued) {
+            if (is_done) {
+                *is_done = true;
+            }
+            return "";
+        }
+    }
+
+    const bool ok = state->wait(host->alive);
+    if (is_done) {
+        if (ok && response) {
+            *response = state->value;
+        }
+        *is_done = true;
+        return "";
+    }
+    return ok ? QString::fromUtf8(state->value) : QString();
+}
+
+static QJSValue export_javascript_api_for_commands(QJSEngine& engine, const QStringList& command_names, bool is_async) {
     QJSValue res = engine.newObject();
 
-    QStringList command_names = command_manager->get_all_command_names();
     for (auto command_name : command_names) {
         QString command_name_ = command_name;
         if (command_name_ == "import") {
@@ -9630,6 +10118,181 @@ QJSValue MainWidget::export_javascript_api(QJSEngine& engine, bool is_async){
     }
 
     return res;
+}
+
+SioyekJsApi::SioyekJsApi(std::shared_ptr<JsHostState> host, bool is_async, QObject* parent)
+    : QObject(parent), host_(std::move(host)), is_async_(is_async) {}
+
+QJsonObject SioyekJsApi::get_json_state() {
+    return invoke_on_main_thread<QJsonObject>(host_, QJsonObject(), [](MainWidget* mw) {
+        return mw->get_json_state();
+    });
+}
+
+void SioyekJsApi::set_state(QJsonObject state) {
+    invoke_void_on_main_thread(host_, [state](MainWidget* mw) {
+        mw->set_state(state);
+    });
+}
+
+QJsonObject SioyekJsApi::get_json_annotations() {
+    return invoke_on_main_thread<QJsonObject>(host_, QJsonObject(), [](MainWidget* mw) {
+        return mw->get_json_annotations();
+    });
+}
+
+void SioyekJsApi::goto_offset(float x_offset, float y_offset) {
+    invoke_void_on_main_thread(host_, [x_offset, y_offset](MainWidget* mw) {
+        mw->goto_offset(x_offset, y_offset);
+    });
+}
+
+QJsonObject SioyekJsApi::absolute_to_window_rect_json(QJsonObject absolute_rect_json) {
+    return invoke_on_main_thread<QJsonObject>(host_, QJsonObject(), [absolute_rect_json](MainWidget* mw) {
+        return mw->absolute_to_window_rect_json(absolute_rect_json);
+    });
+}
+
+void SioyekJsApi::screenshot_js(QString file_path, QJsonObject window_rect) {
+    invoke_void_on_main_thread(host_, [file_path, window_rect](MainWidget* mw) {
+        mw->screenshot_js(file_path, window_rect);
+    });
+}
+
+void SioyekJsApi::framebuffer_screenshot_js(QString file_path, QJsonObject window_rect) {
+    invoke_void_on_main_thread(host_, [file_path, window_rect](MainWidget* mw) {
+        mw->framebuffer_screenshot_js(file_path, window_rect);
+    });
+}
+
+QString SioyekJsApi::perform_network_request_with_headers(QString method, QString url, QJsonObject headers, QJsonObject request) {
+    return perform_network_request_with_headers_impl(host_, method, url, headers, request);
+}
+
+void SioyekJsApi::copy_text_to_clipboard(QString str) {
+    invoke_void_on_main_thread(host_, [str](MainWidget* mw) {
+        mw->copy_text_to_clipboard(str);
+    });
+}
+
+QString SioyekJsApi::run_macro_on_main_thread(QString macro_string, bool wait_for_result, int target_window_id) {
+    return run_macro_on_main_thread_impl(host_, macro_string, wait_for_result, target_window_id);
+}
+
+QString SioyekJsApi::perform_network_request(QString url) {
+    return perform_network_request_impl(host_, url);
+}
+
+QString SioyekJsApi::read_file(QString path, bool encode_base_64) {
+    return read_file_impl(host_, path, encode_base_64);
+}
+
+QString SioyekJsApi::execute_macro_sync(QString macro) {
+    if (is_async_) {
+        return run_macro_on_main_thread_impl(host_, macro, true, -1);
+    }
+    return invoke_on_main_thread<QString>(host_, QString(), [macro](MainWidget* mw) {
+        return mw->execute_macro_sync(macro);
+    });
+}
+
+void SioyekJsApi::set_variable(QString name, QVariant var) {
+    if (!host_) return;
+    std::lock_guard<std::mutex> lock(host_->js_vars_mutex);
+    host_->js_variables[name] = std::move(var);
+}
+
+QVariant SioyekJsApi::get_variable(QString name) {
+    if (!host_) return QVariant();
+    std::lock_guard<std::mutex> lock(host_->js_vars_mutex);
+    return host_->js_variables.value(name);
+}
+
+QString SioyekJsApi::get_environment_variable(QString name) {
+    return qEnvironmentVariable(name.toUtf8().constData());
+}
+
+void SioyekJsApi::ensure_player_state(QString state) {
+    invoke_void_on_main_thread(host_, [state](MainWidget* mw) {
+        mw->ensure_player_state(state);
+    });
+}
+
+static void run_js_worker_loop(const std::shared_ptr<JsHostState>& host) {
+    QJSEngine* engine = new QJSEngine();
+    engine->installExtensions(QJSEngine::ConsoleExtension);
+    auto* api = new SioyekJsApi(host, true, engine);
+    QJSValue sioyek_object = engine->newQObject(api);
+    QJSEngine::setObjectOwnership(api, QJSEngine::CppOwnership);
+    engine->globalObject().setProperty("sioyek_api", sioyek_object);
+
+    QStringList command_names;
+    {
+        std::lock_guard<std::mutex> lock(host->engine_mutex);
+        command_names = host->cached_command_names;
+    }
+    engine->globalObject().setProperty("sioyek", export_javascript_api_for_commands(*engine, command_names, true));
+
+    while (true) {
+        QString task;
+        {
+            std::unique_lock<std::mutex> lock(host->engine_mutex);
+            host->idle_worker_count++;
+            host->engine_cv.wait(lock, [&]() {
+                return host->shutting_down_js_engines || !host->alive.load() || !host->pending_js_tasks.empty();
+            });
+            host->idle_worker_count--;
+
+            if (host->shutting_down_js_engines || !host->alive.load()) {
+                break;
+            }
+            task = std::move(host->pending_js_tasks.front());
+            host->pending_js_tasks.pop_front();
+            host->in_use_async_engines.push_back(engine);
+        }
+
+        (void)engine->evaluate(task);
+
+        {
+            std::lock_guard<std::mutex> lock(host->engine_mutex);
+            auto it = std::find(host->in_use_async_engines.begin(), host->in_use_async_engines.end(), engine);
+            if (it != host->in_use_async_engines.end()) {
+                host->in_use_async_engines.erase(it);
+            }
+            if (host->shutting_down_js_engines || !host->alive.load()) {
+                break;
+            }
+        }
+    }
+
+    engine->collectGarbage();
+    delete engine;
+}
+
+QJSEngine* MainWidget::take_js_engine(bool async) {
+    if (async) {
+        return nullptr;
+    }
+    if (sync_js_engine != nullptr) {
+        return sync_js_engine;
+    }
+
+    auto js_engine = new QJSEngine();
+    js_engine->installExtensions(QJSEngine::ConsoleExtension);
+
+    auto* api = new SioyekJsApi(js_host, false, js_engine);
+    QJSValue sioyek_object = js_engine->newQObject(api);
+    QJSEngine::setObjectOwnership(api, QJSEngine::CppOwnership);
+
+    js_engine->globalObject().setProperty("sioyek_api", sioyek_object);
+    js_engine->globalObject().setProperty("sioyek", export_javascript_api(*js_engine, false));
+    sync_js_engine = js_engine;
+    return sync_js_engine;
+}
+
+QJSValue MainWidget::export_javascript_api(QJSEngine& engine, bool is_async){
+    QStringList command_names = command_manager->get_all_command_names();
+    return export_javascript_api_for_commands(engine, command_names, is_async);
 }
 
 void MainWidget::export_python_api() {
@@ -9961,6 +10624,9 @@ void MainWidget::remove_command_being_performed(Command* new_command) {
 QJsonObject MainWidget::get_json_annotations() {
 
     QJsonObject annots;
+    if (!doc()) {
+        return annots;
+    }
     annots["bookmarks"] = doc()->get_bookmarks_json();
     annots["highlights"] = doc()->get_highlights_json();
     annots["portals"] = doc()->get_portals_json();
@@ -10446,116 +11112,15 @@ void MainWidget::zoom_out_overview(){
 }
 
 QString MainWidget::run_macro_on_main_thread(QString macro_string, bool wait_for_result, int target_window_id) {
-    MainWidget* target = this;
-    if (target_window_id != -1) {
-        target = get_window_with_window_id(target_window_id);
-        if (target == nullptr) return "";
-    }
-
-    if (wait_for_result) {
-        std::shared_ptr<std::atomic<bool>> target_alive = target->alive_flag;
-        auto state = std::make_shared<CommandCompletionState>();
-        {
-            std::lock_guard<std::mutex> lock(target->macro_wait_mutex);
-            target->pending_macro_waits.erase(
-                std::remove_if(target->pending_macro_waits.begin(), target->pending_macro_waits.end(),
-                               [](const std::weak_ptr<CommandCompletionState>& w) { return w.expired(); }),
-                target->pending_macro_waits.end());
-            target->pending_macro_waits.push_back(state);
-        }
-        bool queued = QMetaObject::invokeMethod(target, [target, macro_string, state]() {
-            target->execute_macro_with_state(macro_string, state);
-        }, Qt::QueuedConnection);
-        if (!queued) return "";
-        std::unique_lock<std::mutex> lock(state->mtx);
-        state->cv.wait(lock, [&]() {
-            return state->is_done || state->cancelled || !target_alive->load();
-        });
-        return state->is_done ? QString::fromStdWString(state->result) : "";
-    }
-    else {
-        QMetaObject::invokeMethod(target,
-            "execute_macro_and_return_result",
-            Qt::QueuedConnection,
-            Q_ARG(QString, macro_string),
-            Q_ARG(bool*, nullptr),
-            Q_ARG(std::wstring*, nullptr)
-        );
-        return "";
-    }
+    return run_macro_on_main_thread_impl(js_host, macro_string, wait_for_result, target_window_id);
 }
 
 QString MainWidget::read_file(QString path, bool encode_base_64) {
-    struct SharedReadState {
-        std::mutex mtx;
-        std::condition_variable cv;
-        bool is_done = false;
-        QString res;
-    };
-    auto state = std::make_shared<SharedReadState>();
-    std::shared_ptr<std::atomic<bool>> alive = alive_flag;
-
-    bool queued = QMetaObject::invokeMethod(this, [state, path, encode_base_64]() {
-        QString out;
-        QFile file(path);
-        if (file.open(QIODeviceBase::ReadOnly)) {
-            if (!encode_base_64) {
-                out = QString::fromUtf8(file.readAll());
-            }
-            else {
-                QByteArray data = file.readAll();
-                out = QString::fromUtf8(data.toBase64());
-            }
-        }
-        {
-            std::lock_guard lock(state->mtx);
-            state->res = std::move(out);
-            state->is_done = true;
-        }
-        state->cv.notify_one();
-    });
-    if (!queued) return "";
-
-    std::unique_lock lock(state->mtx);
-    while (!state->is_done && alive->load()) {
-        state->cv.wait_for(lock, std::chrono::milliseconds(50));
-    }
-    return state->res;
+    return read_file_impl(js_host, path, encode_base_64);
 }
 
 QString MainWidget::perform_network_request(QString url) {
-    struct SharedNetState {
-        std::mutex mtx;
-        std::condition_variable cv;
-        bool is_done = false;
-        QString res;
-    };
-    auto state = std::make_shared<SharedNetState>();
-    std::shared_ptr<std::atomic<bool>> alive = alive_flag;
-
-    bool queued = QMetaObject::invokeMethod(this, [this, state, url]() {
-        QNetworkRequest req;
-        req.setUrl(url);
-        auto reply = network_manager.get(req);
-        reply->setProperty("sioyek_js_extension", "true");
-        QObject::connect(reply, &QNetworkReply::finished, [state, reply]() {
-            QString out = QString::fromUtf8(reply->readAll());
-            reply->deleteLater();
-            {
-                std::lock_guard lock(state->mtx);
-                state->res = std::move(out);
-                state->is_done = true;
-            }
-            state->cv.notify_one();
-        });
-    });
-    if (!queued) return "";
-
-    std::unique_lock lock(state->mtx);
-    while (!state->is_done && alive->load()) {
-        state->cv.wait_for(lock, std::chrono::milliseconds(50));
-    }
-    return state->res;
+    return perform_network_request_impl(js_host, url);
 }
 
 void MainWidget::execute_macro_and_return_result(QString macro_string, bool* is_done, std::wstring* result) {
@@ -10600,29 +11165,41 @@ void MainWidget::run_javascript_command(std::wstring javascript_code, std::optio
     }
 
     if (is_async) {
-        std::shared_ptr<std::atomic<bool>> alive = alive_flag;
-        MainWidget* raw_self = this;
-        std::thread ext_thread = std::thread([alive, raw_self, content]() {
-            if (!alive->load()) return;
-            QJSEngine* engine = raw_self->take_js_engine(true);
-            if (!engine) return;
-            auto res = engine->evaluate(content);
-            if (alive->load()) {
-                raw_self->release_async_js_engine(engine);
+        std::shared_ptr<JsHostState> host = js_host;
+        if (!host || !host->alive.load()) {
+            return;
+        }
+        QStringList cmd_names = command_manager ? command_manager->get_all_command_names() : QStringList();
+        {
+            std::lock_guard<std::mutex> lock(host->engine_mutex);
+            if (host->shutting_down_js_engines || !host->alive.load()) {
+                return;
             }
-            else {
-                engine->collectGarbage();
-                delete engine;
+            if (host->cached_command_names.isEmpty() && !cmd_names.isEmpty()) {
+                host->cached_command_names = std::move(cmd_names);
             }
-            });
-        ext_thread.detach();
+            host->pending_js_tasks.push_back(std::move(content));
+            if (host->idle_worker_count == 0 && host->worker_threads.size() < 5) {
+                host->worker_threads.emplace_back([host]() {
+                    run_js_worker_loop(host);
+                });
+            }
+        }
+        host->engine_cv.notify_one();
     }
     else {
         QJSEngine* engine = take_js_engine(false);
         if (!engine) return;
+        std::shared_ptr<JsHostState> host = js_host;
         QStringList stack_trace;
+        if (host) {
+            host->sync_js_evaluating.store(true);
+        }
         auto res = engine->evaluate(content, QString(), 1, &stack_trace);
-        //release_js_engine(engine);
+        (void)res;
+        if (host) {
+            host->sync_js_evaluating.store(false);
+        }
         if (stack_trace.size() > 0) {
             for (auto line : stack_trace) {
                 qDebug() << line;
@@ -11149,11 +11726,15 @@ QString MainWidget::execute_macro_sync(QString macro) {
 }
 
 void MainWidget::set_variable(QString name, QVariant var) {
-    js_variables[name] = var;
+    if (!js_host) return;
+    std::lock_guard<std::mutex> lock(js_host->js_vars_mutex);
+    js_host->js_variables[name] = std::move(var);
 }
 
 QVariant MainWidget::get_variable(QString name) {
-    return js_variables[name];
+    if (!js_host) return QVariant();
+    std::lock_guard<std::mutex> lock(js_host->js_vars_mutex);
+    return js_host->js_variables.value(name);
 }
 
 void MainWidget::on_next_text_suggestion() {
@@ -11481,6 +12062,9 @@ void MainWidget::set_pending_portal(std::optional<std::pair<std::optional<std::w
 }
 
 void MainWidget::set_state(QJsonObject state) {
+    if (main_document_view == nullptr) {
+        return;
+    }
 
     if (state.contains("zoom_level")) {
         float new_zoom_level = state["zoom_level"].toDouble();
@@ -11579,10 +12163,15 @@ void MainWidget::toggle_menu_collapse() {
 }
 
 void MainWidget::goto_offset(float x_offset, float y_offset) {
-    main_document_view->set_offsets(x_offset, y_offset, true);
+    if (main_document_view != nullptr) {
+        main_document_view->set_offsets(x_offset, y_offset, true);
+    }
 }
 
 Q_INVOKABLE QJsonObject MainWidget::absolute_to_window_rect_json(QJsonObject absolute_rect_json) {
+    if (main_document_view == nullptr) {
+        return QJsonObject();
+    }
 
     AbsoluteRect abs_rect;
     abs_rect.x0 = absolute_rect_json["x0"].toDouble();
@@ -11600,9 +12189,7 @@ Q_INVOKABLE QJsonObject MainWidget::absolute_to_window_rect_json(QJsonObject abs
 }
 
 void MainWidget::screenshot_js(QString file_path, QJsonObject window_rect_js) {
-    bool is_on_main_thread = QThread::currentThread() == QApplication::instance()->thread();
-
-    if (is_on_main_thread) {
+    if (QThread::currentThread() == thread()) {
 
         WindowRect window_rect;
         window_rect.x0 = window_rect_js["x0"].toDouble();
@@ -11622,19 +12209,15 @@ void MainWidget::screenshot_js(QString file_path, QJsonObject window_rect_js) {
         }
     }
     else {
-        QMetaObject::invokeMethod(this,
-            "screenshot_js",
-            Qt::BlockingQueuedConnection,
-            Q_ARG(QString, file_path),
-            Q_ARG(QJsonObject, window_rect_js)
-        );
+        invoke_void_on_main_thread(js_host, [file_path, window_rect_js](MainWidget* mw) {
+            mw->screenshot_js(file_path, window_rect_js);
+        });
     }
 
 }
 
 void MainWidget::framebuffer_screenshot_js(QString file_path, QJsonObject window_rect_js) {
-    bool is_on_main_thread = QThread::currentThread() == QApplication::instance()->thread();
-    if (is_on_main_thread) {
+    if (QThread::currentThread() == thread()) {
 
         WindowRect window_rect;
         window_rect.x0 = window_rect_js["x0"].toDouble();
@@ -11653,104 +12236,30 @@ void MainWidget::framebuffer_screenshot_js(QString file_path, QJsonObject window
         }
     }
     else {
-        QMetaObject::invokeMethod(this,
-            "framebuffer_screenshot_js",
-            Qt::BlockingQueuedConnection,
-            Q_ARG(QString, file_path),
-            Q_ARG(QJsonObject, window_rect_js)
-        );
+        invoke_void_on_main_thread(js_host, [file_path, window_rect_js](MainWidget* mw) {
+            mw->framebuffer_screenshot_js(file_path, window_rect_js);
+        });
     }
 }
 
 
 QString MainWidget::perform_network_request_with_headers(QString method, QString url, QJsonObject headers, QJsonObject request, bool* is_done, QByteArray* response){
-    bool is_on_main_thread = QThread::currentThread() == QApplication::instance()->thread();
-    if (is_on_main_thread) {
-
-        QNetworkRequest req;
-
-        for (auto header : headers.keys()) {
-            QString header_name = header;
-            QString header_value = headers[header].toString();
-            req.setRawHeader(header.toUtf8(), headers[header].toString().toUtf8());
-        }
-
-        req.setUrl(QUrl(url));
-        QString req_content = QJsonDocument(request).toJson();
-        qDebug() << req_content;
-        QNetworkReply* reply = nullptr;
-
-        if (method.toLower() == "post") {
-            reply = network_manager.post(req, QJsonDocument(request).toJson());
-        }
-        else {
-            reply = network_manager.get(req, QJsonDocument(request).toJson());
-        }
-        reply->setProperty("sioyek_js_extension", true);
-
-        if (is_done) {
-            QEventLoop loop;
-            QByteArray buffer;
-            QObject::connect(reply, &QNetworkReply::readyRead, [reply, &buffer]() {
-                buffer.append(reply->readAll());
-            });
-            QObject::connect(reply, &QNetworkReply::finished, &loop, &QEventLoop::quit);
-            QObject::connect(this, &QObject::destroyed, &loop, &QEventLoop::quit);
-            loop.exec();
-            buffer.append(reply->readAll());
-            if (response) {
-                *response = std::move(buffer);
-            }
-            *is_done = true;
-            reply->deleteLater();
-        }
-        else {
-            QObject::connect(reply, &QNetworkReply::finished, [reply]() {
-                reply->deleteLater();
-            });
-        }
-        return "";
-
-    }
-    else {
-
-        bool done = false;
-        QByteArray resp;
-        QMetaObject::invokeMethod(this,
-            "perform_network_request_with_headers",
-            Qt::BlockingQueuedConnection,
-            Q_ARG(QString, method),
-            Q_ARG(QString, url),
-            Q_ARG(QJsonObject, headers),
-            Q_ARG(QJsonObject, request),
-            Q_ARG(bool*, &done),
-            Q_ARG(QByteArray*, &resp)
-        );
-
-        return QString::fromUtf8(resp);
-
-    }
-
-
+    return perform_network_request_with_headers_impl(js_host, method, url, headers, request, is_done, response);
 }
 
 void MainWidget::copy_text_to_clipboard(QString str) {
-    bool is_on_main_thread = QThread::currentThread() == QApplication::instance()->thread();
-    if (is_on_main_thread) {
+    if (QThread::currentThread() == thread()) {
         copy_to_clipboard(str.toStdWString());
     }
     else {
-        QMetaObject::invokeMethod(this,
-            "copy_text_to_clipboard",
-            Qt::BlockingQueuedConnection,
-            Q_ARG(QString, str)
-        );
+        invoke_void_on_main_thread(js_host, [str](MainWidget* mw) {
+            mw->copy_text_to_clipboard(str);
+        });
     }
 }
 
 QString MainWidget::get_environment_variable(QString name) {
-    const char* val = std::getenv(name.toStdString().c_str());
-    return val ? QString::fromStdString(val) : QString();
+    return qEnvironmentVariable(name.toUtf8().constData());
 }
 
 void MainWidget::repeat_last_command() {

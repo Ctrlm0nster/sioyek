@@ -1,4 +1,6 @@
+#include <algorithm>
 #include <cmath>
+#include <limits>
 
 #include <qcolor.h>
 #include <QMouseEvent>
@@ -658,9 +660,9 @@ bool PdfViewWidget::valid_document() {
 
 std::optional<SearchResult> PdfViewWidget::get_current_search_result() {
     if (!valid_document()) return {};
-    if (current_search_result_index == -1) return {};
+    if (current_search_result_index < 0) return {};
     search_results_mutex.lock();
-    if (search_results.size() == 0) {
+    if (static_cast<size_t>(current_search_result_index) >= search_results.size()) {
         search_results_mutex.unlock();
         return {};
     }
@@ -721,6 +723,7 @@ void PdfViewWidget::goto_search_result(int offset, bool overview) {
 
 void PdfViewWidget::render_overview(OverviewState overview) {
     if (!valid_document()) return;
+    if (document_view->get_view_width() <= 0 || document_view->get_view_height() <= 0) return;
 
     float view_width = static_cast<int>(document_view->get_view_width() * overview_half_width);
     float view_height = static_cast<int>(document_view->get_view_height() * overview_half_height);
@@ -1426,46 +1429,49 @@ void PdfViewWidget::my_render() {
     std::vector<PdfLink> all_visible_links;
 
     if (document_view->is_presentation_mode()) {
-        int presentation_page_number = document_view->get_presentation_page_number().value();
-        if (PRERENDER_NEXT_PAGE) {
-            // request the next page so it is scheduled for rendering in the background thread
+        auto maybe_pres_page = document_view->get_presentation_page_number();
+        if (maybe_pres_page.has_value()) {
+            int presentation_page_number = maybe_pres_page.value();
+            if (PRERENDER_NEXT_PAGE) {
+                // request the next page so it is scheduled for rendering in the background thread
 
-            for (int i = 0; i < NUM_PRERENDERED_NEXT_SLIDES; i++) {
+                for (int i = 0; i < NUM_PRERENDERED_NEXT_SLIDES; i++) {
 
-                if ((presentation_page_number + i + 1) < doc()->num_pages()) {
-                    pdf_renderer->find_rendered_page(document_view->get_document()->get_path(),
-                        presentation_page_number + i + 1,
-                        document_view->get_document()->should_render_pdf_annotations(),
-                        -1,
-                        1,
-                        1,
-                        document_view->get_zoom_level(),
-                        devicePixelRatioF(),
-                        nullptr,
-                        nullptr);
+                    if ((presentation_page_number + i + 1) < doc()->num_pages()) {
+                        pdf_renderer->find_rendered_page(document_view->get_document()->get_path(),
+                            presentation_page_number + i + 1,
+                            document_view->get_document()->should_render_pdf_annotations(),
+                            -1,
+                            1,
+                            1,
+                            document_view->get_zoom_level(),
+                            devicePixelRatioF(),
+                            nullptr,
+                            nullptr);
+                    }
+                }
+                for (int i = 0; i < NUM_PRERENDERED_PREV_SLIDES; i++) {
+
+                    if ((presentation_page_number - i - 1) >= 0) {
+                        pdf_renderer->find_rendered_page(document_view->get_document()->get_path(),
+                            presentation_page_number - i - 1,
+                            document_view->get_document()->should_render_pdf_annotations(),
+                            -1,
+                            1,
+                            1,
+                            document_view->get_zoom_level(),
+                            devicePixelRatioF(),
+                            nullptr,
+                            nullptr);
+                    }
                 }
             }
-            for (int i = 0; i < NUM_PRERENDERED_PREV_SLIDES; i++) {
-
-                if ((presentation_page_number - i - 1) >= 0) {
-                    pdf_renderer->find_rendered_page(document_view->get_document()->get_path(),
-                        presentation_page_number - i - 1,
-                        document_view->get_document()->should_render_pdf_annotations(),
-                        -1,
-                        1,
-                        1,
-                        document_view->get_zoom_level(),
-                        devicePixelRatioF(),
-                        nullptr,
-                        nullptr);
-                }
+            render_page(presentation_page_number);
+            if (document_view->is_two_page_mode()) {
+                int other_page = presentation_page_number + ((presentation_page_number + static_cast<int>(RECTO_VERSO_ADJUSTMENT)) % 2 ? -1 : 1);
+                if (other_page >= 0 && other_page < doc()->num_pages())
+                    render_page(other_page);
             }
-        }
-        render_page(presentation_page_number);
-        if (document_view->is_two_page_mode()) {
-            int other_page = presentation_page_number + ((presentation_page_number + static_cast<int>(RECTO_VERSO_ADJUSTMENT)) % 2 ? -1 : 1);
-            if (other_page >= 0 && other_page < doc()->num_pages())
-                render_page(other_page);
         }
     }
     else {
@@ -1567,7 +1573,7 @@ void PdfViewWidget::my_render() {
     if (search_results.size() > 0) {
 
         int index = current_search_result_index;
-        if (index == -1) index = 0;
+        if (index < 0 || static_cast<size_t>(index) >= search_results.size()) index = 0;
 
         SearchResult& current_search_result = search_results[index];
         current_search_result.fill(doc());
@@ -1677,7 +1683,7 @@ void PdfViewWidget::my_render() {
             uniform1f(scene_resources.highlight_opacity_uniform_location, 1.0f);
             render_highlight_window(scene_resources.highlight_program, ruler_rect.value(), flags, RULER_UNDERLINE_PIXEL_WIDTH);
         }
-        if (underline && ruler_rect.has_value()) {
+        if (underline && ruler_rect.has_value() && document_view->get_view_height() > 0) {
             useProgram(scene_resources.highlight_program);
             uniform3fv(scene_resources.highlight_color_uniform_location, 1, RULER_MARKER_COLOR);
             uniform1f(scene_resources.highlight_opacity_uniform_location, 1.0f);
@@ -1700,11 +1706,16 @@ void PdfViewWidget::my_render() {
             render_highlight_window(scene_resources.highlight_program, underline_window_rect, HRF_FILL);
         }
     }
-    for (auto [type, marked_data_of_type] : get_marked_data_rect_map()) {
-
-        uniform3fv(scene_resources.highlight_color_uniform_location, 1, &HIGHLIGHT_COLORS[type * 3]);
+    if (!marked_data_rects.empty()) {
+        useProgram(scene_resources.highlight_program);
         uniform1f(scene_resources.highlight_opacity_uniform_location, 0.3f);
-        for (auto marked_data : marked_data_of_type) {
+        int last_type = -1;
+        for (const auto& marked_data : marked_data_rects) {
+            if (marked_data.type < 0 || marked_data.type >= 26) continue;
+            if (marked_data.type != last_type) {
+                uniform3fv(scene_resources.highlight_color_uniform_location, 1, &HIGHLIGHT_COLORS[marked_data.type * 3]);
+                last_type = marked_data.type;
+            }
             render_highlight_document(scene_resources.highlight_program, marked_data.rect);
         }
     }
@@ -1714,34 +1725,76 @@ void PdfViewWidget::my_render() {
     {
         useProgram(scene_resources.line_program);
         enableAttribute(0);
-        std::vector<FreehandDrawing> pending_drawing;
-        if (current_drawing.points.size() > 1) {
-            pending_drawing.push_back(current_drawing);
-        }
         enable(Gpu::Multisample);
-        for (auto page : visible_pages) {
-
+        for (int page : visible_pages) {
             render_drawings(document_view, document_view->get_document()->get_page_drawings(page));
         }
-        render_drawings(document_view, moving_drawings, true);
-        render_drawings(document_view, moving_drawings, false);
-        render_drawings(document_view, pending_drawing);
+        if (!moving_drawings.empty()) {
+            render_drawings(document_view, moving_drawings, true);
+            render_drawings(document_view, moving_drawings, false);
+        }
+        if (current_drawing.points.size() > 1) {
+            std::vector<FreehandDrawing> pending_drawing;
+            pending_drawing.push_back(current_drawing);
+            render_drawings(document_view, pending_drawing);
+        }
         disable(Gpu::Multisample);
         bind_default();
     }
 
     endGpuSection();
 
+    const NormalizedWindowRect viewport_nrect({ -1.0f, -1.0f, 1.0f, 1.0f });
+    const bool has_valid_viewport = document_view->get_view_width() > 0 && document_view->get_view_height() > 0;
 
-    if (document_view->get_document()->can_use_highlights()) {
-        const std::vector<BookMark>& bookmarks = document_view->get_document()->get_bookmarks();
-        const std::vector<Portal>& portals = document_view->get_document()->get_portals();
+    if (has_valid_viewport && document_view->get_document()->can_use_highlights()) {
+        Document* current_doc = document_view->get_document();
+        const std::vector<BookMark>& bookmarks = current_doc->get_bookmarks();
+        const std::vector<Portal>& portals = current_doc->get_portals();
 
-        for (int i = 0; i < pending_download_portals.size(); i++) {
+        bool has_visible_abs_y_range = false;
+        float visible_abs_y_min = 0.0f;
+        float visible_abs_y_max = 0.0f;
+        if (document_view->is_presentation_mode()) {
+            auto maybe_pres_page = document_view->get_presentation_page_number();
+            if (maybe_pres_page.has_value()) {
+                int p0 = maybe_pres_page.value();
+                int p1 = p0;
+                if (document_view->is_two_page_mode()) {
+                    int other = p0 + ((p0 + static_cast<int>(RECTO_VERSO_ADJUSTMENT)) % 2 ? -1 : 1);
+                    if (other >= 0 && other < current_doc->num_pages()) {
+                        p0 = std::min(p0, other);
+                        p1 = std::max(p1, other);
+                    }
+                }
+                if (p0 >= 0 && p1 < current_doc->num_pages()) {
+                    visible_abs_y_min = current_doc->get_accum_page_height(p0);
+                    visible_abs_y_max = current_doc->get_accum_page_height(p1) + current_doc->get_page_height(p1);
+                    has_visible_abs_y_range = true;
+                }
+            }
+        }
+        else if (!visible_pages.empty()) {
+            int first_page = visible_pages.front();
+            int last_page = visible_pages.back();
+            if (first_page >= 0 && last_page < current_doc->num_pages()) {
+                visible_abs_y_min = current_doc->get_accum_page_height(first_page);
+                visible_abs_y_max = current_doc->get_accum_page_height(last_page) + current_doc->get_page_height(last_page);
+                has_visible_abs_y_range = true;
+            }
+        }
+        constexpr float kCoarseCullMargin = 200.0f;
+
+        for (size_t i = 0; i < pending_download_portals.size(); i++) {
             render_portal_rect(pending_download_portals[i], true);
         }
-        for (int i = 0; i < portals.size(); i++) {
+        for (size_t i = 0; i < portals.size(); i++) {
             if (portals[i].is_visible()) {
+                if (has_visible_abs_y_range &&
+                    !range_intersects(portals[i].src_offset_y - kCoarseCullMargin, portals[i].src_offset_y + kCoarseCullMargin,
+                        visible_abs_y_min, visible_abs_y_max)) {
+                    continue;
+                }
                 render_portal_rect(portals[i].get_rectangle(), false);
             }
         }
@@ -1750,83 +1803,98 @@ void PdfViewWidget::my_render() {
             render_portal_rect(pending_portal_rect.value(), true);
         }
 
-        for (int i = 0; i < bookmarks.size(); i++) {
+        bool freetext_font_initialized = false;
+        QFont freetext_font;
+        float last_freetext_font_size = -1.0f;
+
+        for (size_t i = 0; i < bookmarks.size(); i++) {
             if (bookmarks[i].begin_y > -1) {
-                if (bookmarks[i].end_x == -1) {
-
-                    NormalizedWindowPos bookmark_window_pos = document_view->absolute_to_window_pos(
-                        { bookmarks[i].begin_x, bookmarks[i].begin_y }
-                    );
-
-                    if (bookmark_window_pos.x > -1.5f && bookmark_window_pos.x < 1.5f &&
-                        bookmark_window_pos.y > -1.5f && bookmark_window_pos.y < 1.5f) {
-
-                        NormalizedWindowRect bookmark_normalized_window_rect = bookmarks[i].get_rectangle().to_window_normalized(document_view);
-
-                        fz_irect window_rect = document_view->normalized_to_window_rect(bookmark_normalized_window_rect);
-                        QRect window_qrect = QRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
-                        bool is_highlighted = i == selected_bookmark_index;
-
-                        render_ui_icon_for_current_color_mode(bookmark_icon, bookmark_icon_white, window_qrect, is_highlighted);
-
+                if (has_visible_abs_y_range) {
+                    float bm_min_y = bookmarks[i].end_y > -1
+                        ? std::min(bookmarks[i].begin_y, bookmarks[i].end_y)
+                        : bookmarks[i].begin_y;
+                    float bm_max_y = bookmarks[i].end_y > -1
+                        ? std::max(bookmarks[i].begin_y, bookmarks[i].end_y)
+                        : bookmarks[i].begin_y;
+                    if (!range_intersects(bm_min_y - kCoarseCullMargin, bm_max_y + kCoarseCullMargin,
+                            visible_abs_y_min, visible_abs_y_max)) {
+                        continue;
                     }
                 }
+
+                NormalizedWindowRect bookmark_nrect = bookmarks[i].get_rectangle().to_window_normalized(document_view);
+                if (!rects_intersect(bookmark_nrect, viewport_nrect)) {
+                    continue;
+                }
+
+                fz_irect window_rect = document_view->normalized_to_window_rect(bookmark_nrect);
+                QRect window_qrect = QRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
+
+                if (bookmarks[i].end_x == -1) {
+                    bool is_highlighted = static_cast<int>(i) == selected_bookmark_index;
+                    render_ui_icon_for_current_color_mode(bookmark_icon, bookmark_icon_white, window_qrect, is_highlighted);
+                }
                 else {
-                    WindowRect window_rect = bookmarks[i].get_rectangle().to_window(document_view);
-                    QRect window_qrect = QRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
-
-                    QFont font = overlayPainter()->font();
+                    QPainter* painter = overlayPainter();
+                    if (!freetext_font_initialized) {
+                        freetext_font = painter->font();
+                        freetext_font_initialized = true;
+                    }
                     float font_size = bookmarks[i].font_size == -1 ? FREETEXT_BOOKMARK_FONT_SIZE : bookmarks[i].font_size;
-                    font.setPointSizeF(font_size * document_view->get_zoom_level() * 0.75);
-                    overlayPainter()->setFont(font);
-
-                    std::array<float, 3> bookmark_color = cc3(bookmarks[i].color);
-                    overlayPainter()->setPen(convert_float3_to_qcolor(&bookmark_color[0]));
-                    if (RENDER_FREETEXT_BORDERS) {
-                        overlayPainter()->drawRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
+                    if (font_size != last_freetext_font_size) {
+                        freetext_font.setPointSizeF(font_size * document_view->get_zoom_level() * 0.75);
+                        painter->setFont(freetext_font);
+                        last_freetext_font_size = font_size;
                     }
 
-                    int flags = Qt::TextWordWrap;
-                    if (is_text_rtl(bookmarks[i].description)) {
-                        flags |= Qt::AlignRight;
-                    }
-                    else {
-                        flags |= Qt::AlignLeft;
-                    }
-
-                    if (bookmarks[i].description[0] == '#') {
-
-                        QString box_text = QString::fromStdWString(bookmarks[i].description).split(' ')[0];
-                        std::optional<char> bm_type = bookmarks[i].get_type();
-                        if (!bm_type.has_value()){
-                            overlayPainter()->drawRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
+                    const bool is_box = !bookmarks[i].description.empty() && bookmarks[i].description[0] == '#';
+                    if (RENDER_FREETEXT_BORDERS || !is_box) {
+                        std::array<float, 3> bookmark_color = cc3(bookmarks[i].color);
+                        painter->setPen(convert_float3_to_qcolor(&bookmark_color[0]));
+                        if (RENDER_FREETEXT_BORDERS) {
+                            painter->drawRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
                         }
-                        else{
+                    }
+
+                    if (is_box) {
+                        std::optional<char> bm_type = bookmarks[i].get_type();
+                        if (!bm_type.has_value()) {
+                            if (!RENDER_FREETEXT_BORDERS) {
+                                std::array<float, 3> bookmark_color = cc3(bookmarks[i].color);
+                                painter->setPen(convert_float3_to_qcolor(&bookmark_color[0]));
+                            }
+                            painter->drawRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
+                        }
+                        else {
                             char mode = bm_type.value();
                             if (mode >= 'a' && mode <= 'z') {
-                                std::array<float, 3> box_color = cc3( & HIGHLIGHT_COLORS[3 * (mode - 'a')]);
-                                overlayPainter()->setPen(convert_float3_to_qcolor(&box_color[0]));
-                                overlayPainter()->drawRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
+                                std::array<float, 3> box_color = cc3(&HIGHLIGHT_COLORS[3 * (mode - 'a')]);
+                                painter->setPen(convert_float3_to_qcolor(&box_color[0]));
+                                painter->drawRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
                             }
-                            else if (mode >= 'A' && mode <= 'Z'){
+                            else if (mode >= 'A' && mode <= 'Z') {
                                 std::array<float, 3> box_color = cc3(&HIGHLIGHT_COLORS[3 * (mode - 'A')]);
                                 QColor color = convert_float3_to_qcolor(&box_color[0]);
                                 color.setAlphaF(0.3f);
-                                // overlayPainter()->setPen(convert_float3_to_qcolor(&box_color[0]));
-                                overlayPainter()->fillRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect), color);
+                                painter->fillRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect), color);
                             }
                         }
                     }
                     else {
-                        if (i == selected_bookmark_index) {
-                            float temp_color[3] = {0.5f, 0.5f, 0.5f};
-                            overlayPainter()->setPen(convert_float3_to_qcolor(&temp_color[0]));
-                            overlayPainter()->setPen(Qt::DashLine);
-                            QRect fill_rect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
-                            overlayPainter()->fillRect(fill_rect, QColor(255, 255, 0, 128));
-                            overlayPainter()->drawRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
+                        int flags = Qt::TextWordWrap;
+                        if (is_text_rtl(bookmarks[i].description)) {
+                            flags |= Qt::AlignRight;
                         }
-                        overlayPainter()->drawText(window_qrect, flags, QString::fromStdWString(bookmarks[i].description));
+                        else {
+                            flags |= Qt::AlignLeft;
+                        }
+
+                        if (static_cast<int>(i) == selected_bookmark_index) {
+                            painter->setPen(Qt::DashLine);
+                            painter->fillRect(window_qrect, QColor(255, 255, 0, 128));
+                            painter->drawRect(window_rect.x0, window_rect.y0, fz_irect_width(window_rect), fz_irect_height(window_rect));
+                        }
+                        painter->drawText(window_qrect, flags, QString::fromStdWString(bookmarks[i].description));
                     }
 
                 }
@@ -1835,20 +1903,25 @@ void PdfViewWidget::my_render() {
         }
     }
 
-    if (should_highlight_words && (!overview_page)) {
+    if (has_valid_viewport && should_highlight_words && (!overview_page) && !word_rects.empty()) {
         setup_text_painter();
+        QPainter* painter = overlayPainter();
 
         std::vector<std::string> tags = get_tags(word_rects.size());
+        const int view_width = document_view->get_view_width();
+        const int view_height = document_view->get_view_height();
+        const QString tag_prefix_qstr = tag_prefix.empty() ? QString() : QString::fromStdString(tag_prefix);
 
         for (size_t i = 0; i < word_rects.size(); i++) {
-            //auto [rect, page] = word_rects[i];
+            if (!tag_prefix.empty() && tags[i].rfind(tag_prefix, 0) != 0) {
+                continue;
+            }
+
             DocumentRect current_word_rect = word_rects[i];
-
-
             NormalizedWindowRect window_rect = current_word_rect.to_window_normalized(document_view);
-
-            int view_width = static_cast<float>(document_view->get_view_width());
-            int view_height = static_cast<float>(document_view->get_view_height());
+            if (!rects_intersect(window_rect, viewport_nrect)) {
+                continue;
+            }
 
             int window_x0 = static_cast<int>(window_rect.x0 * view_width / 2 + view_width / 2);
             int window_y0 = static_cast<int>(-window_rect.y0 * view_height / 2 + view_height / 2);
@@ -1863,99 +1936,98 @@ void PdfViewWidget::my_render() {
 
             bool highlighted = is_tag_highlighted(tags[i]);
             QString remaining_tag = QString::fromStdString(tags[i]);
-            if (tag_prefix.size() > 0) {
-                if (remaining_tag.startsWith(QString::fromStdString(tag_prefix))) {
-                    remaining_tag = remaining_tag.mid(tag_prefix.size());
-                }
-                else {
-                    remaining_tag = "";
-                }
+            if (!tag_prefix_qstr.isEmpty()) {
+                remaining_tag = remaining_tag.mid(tag_prefix_qstr.size());
             }
-            
+
             if (remaining_tag.size() > 0) {
                 if (highlighted) {
-                    auto original_pen = overlayPainter()->pen();
-                    auto original_background = overlayPainter()->background();
-                    overlayPainter()->setPen(qcc4(KEYBOARD_SELECTED_TAG_TEXT_COLOR));
-                    overlayPainter()->setBackground(qcc4(KEYBOARD_SELECTED_TAG_BACKGROUND_COLRO));
-                    overlayPainter()->drawText(window_x0, (window_y0 + window_y1) / 2, remaining_tag);
-                    overlayPainter()->setPen(original_pen);
-                    overlayPainter()->setBackground(original_background);
+                    auto original_pen = painter->pen();
+                    auto original_background = painter->background();
+                    painter->setPen(qcc4(KEYBOARD_SELECTED_TAG_TEXT_COLOR));
+                    painter->setBackground(qcc4(KEYBOARD_SELECTED_TAG_BACKGROUND_COLRO));
+                    painter->drawText(window_x0, (window_y0 + window_y1) / 2, remaining_tag);
+                    painter->setPen(original_pen);
+                    painter->setBackground(original_background);
                 }
                 else {
-                    overlayPainter()->drawText(window_x0, (window_y0 + window_y1) / 2, remaining_tag);
+                    painter->drawText(window_x0, (window_y0 + window_y1) / 2, remaining_tag);
                 }
             }
         }
     }
 
-    if (should_highlight_links && should_show_numbers && (!overview_page)) {
+    if (has_valid_viewport && should_highlight_links && should_show_numbers && (!overview_page)) {
 
         document_view->get_visible_links(all_visible_links);
-        setup_text_painter();
-        for (size_t i = 0; i < all_visible_links.size(); i++) {
-            std::stringstream ss;
-            ss << i;
-            std::string index_string = ss.str();
+        if (!all_visible_links.empty()) {
+            setup_text_painter();
+            QPainter* painter = overlayPainter();
+            const int view_width = document_view->get_view_width();
+            const int view_height = document_view->get_view_height();
 
-            if (ALPHABETIC_LINK_TAGS) {
-                index_string = get_aplph_tag(i, all_visible_links.size());
-            }
+            for (size_t i = 0; i < all_visible_links.size(); i++) {
+                const auto& link = all_visible_links[i];
+                if (link.rects.empty()) continue;
 
-            //auto [page, link] = all_visible_links[i];
-            auto link = all_visible_links[i];
+                std::string index_string = ALPHABETIC_LINK_TAGS
+                    ? get_aplph_tag(i, all_visible_links.size())
+                    : std::to_string(i);
 
-            bool should_draw = true;
-
-            // some malformed doucments have multiple overlapping links which makes reading
-            // the link labels difficult. Here we only draw the link text if there are no
-            // other close links. This has quadratic runtime but it should not matter since
-            // there are not many links in a single PDF page.
-            if (HIDE_OVERLAPPING_LINK_LABELS) {
-                for (int j = i + 1; j < all_visible_links.size(); j++) {
-                    const auto& other_link = all_visible_links[j];
-                    float distance = std::abs(other_link.rects[0].x0 - link.rects[0].x0) + std::abs(other_link.rects[0].y0 - link.rects[0].y0);
-                    if (distance < 10) {
-                        should_draw = false;
-                        break;
+                if (!tag_prefix.empty()) {
+                    if (index_string.rfind(tag_prefix, 0) != 0) {
+                        continue;
                     }
-                }
-            }
-
-            NormalizedWindowRect window_rect = DocumentRect(link.rects[0], link.source_page).to_window_normalized(document_view);
-
-            int view_width = static_cast<float>(document_view->get_view_width());
-            int view_height = static_cast<float>(document_view->get_view_height());
-
-            int window_x = static_cast<int>(window_rect.x0 * view_width / 2 + view_width / 2);
-            int window_y = static_cast<int>(-window_rect.y0 * view_height / 2 + view_height / 2);
-
-            if (tag_prefix.size() > 0) {
-                if (index_string.find(tag_prefix) != 0) {
-                    should_draw = false;
-                }
-                else {
                     index_string = index_string.substr(tag_prefix.size());
                 }
-            }
-            if (should_draw) {
-                overlayPainter()->drawText(window_x, window_y, index_string.c_str());
+
+                bool should_draw = true;
+
+                // some malformed doucments have multiple overlapping links which makes reading
+                // the link labels difficult. Here we only draw the link text if there are no
+                // other close links. This has quadratic runtime but it should not matter since
+                // there are not many links in a single PDF page.
+                if (HIDE_OVERLAPPING_LINK_LABELS) {
+                    for (size_t j = i + 1; j < all_visible_links.size(); j++) {
+                        const auto& other_link = all_visible_links[j];
+                        if (other_link.rects.empty()) continue;
+                        float distance = std::abs(other_link.rects[0].x0 - link.rects[0].x0) + std::abs(other_link.rects[0].y0 - link.rects[0].y0);
+                        if (distance < 10) {
+                            should_draw = false;
+                            break;
+                        }
+                    }
+                }
+                if (!should_draw) continue;
+
+                NormalizedWindowRect window_rect = DocumentRect(link.rects[0], link.source_page).to_window_normalized(document_view);
+                if (!rects_intersect(window_rect, viewport_nrect)) {
+                    continue;
+                }
+
+                int window_x = static_cast<int>(window_rect.x0 * view_width / 2 + view_width / 2);
+                int window_y = static_cast<int>(-window_rect.y0 * view_height / 2 + view_height / 2);
+
+                painter->drawText(window_x, window_y, QString::fromStdString(index_string));
             }
         }
     }
 
     if (should_show_rect_hints) {
         std::vector<std::pair<QRect, QString>> hints = get_hint_rect_and_texts();
-        int flags = Qt::TextWordWrap | Qt::AlignCenter;
+        if (!hints.empty()) {
+            int flags = Qt::TextWordWrap | Qt::AlignCenter;
+            QPainter* painter = overlayPainter();
 
-        for (auto [hint_rect, hint_text] : hints) {
-            overlayPainter()->fillRect(hint_rect, QColor(0, 0, 0, 200));
-        }
+            for (const auto& [hint_rect, hint_text] : hints) {
+                painter->fillRect(hint_rect, QColor(0, 0, 0, 200));
+            }
 
-        overlayPainter()->setPen(QColor(255, 255, 255, 255));
+            painter->setPen(QColor(255, 255, 255, 255));
 
-        for (auto [hint_rect, hint_text] : hints) {
-            overlayPainter()->drawText(hint_rect, flags, hint_text);
+            for (const auto& [hint_rect, hint_text] : hints) {
+                painter->drawText(hint_rect, flags, hint_text);
+            }
         }
     }
 
@@ -2236,6 +2308,9 @@ NormalizedWindowRect PdfViewWidget::get_overview_rect() {
 
 NormalizedWindowRect	PdfViewWidget::get_overview_rect_pixel_perfect(int widget_width, int widget_height, int view_width, int view_height) {
     NormalizedWindowRect res;
+    if (widget_width <= 0 || widget_height <= 0) {
+        return res;
+    }
     int x0_pixel = static_cast<int>((((overview_offset_x - overview_half_width) + 1.0f) / 2.0f) * widget_width);
     int x1_pixel = x0_pixel + view_width;
     int y0_pixel = static_cast<int>((((-overview_offset_y - overview_half_height) + 1.0f) / 2.0f) * widget_height);
@@ -2427,6 +2502,9 @@ DocumentPos PdfViewWidget::window_pos_to_overview_pos(NormalizedWindowPos window
         { get_overview_page()->absolute_offset_x, get_overview_page()->absolute_offset_y});
 
     float zoom_level = get_overview_zoom_level();
+    if (zoom_level <= 0.0f) {
+        return { 0, 0.0f, 0.0f };
+    }
 
     int overview_h_mid = overview_offset_x * window_width / 2 + window_width / 2;
     int overview_mid = (-overview_offset_y) * window_height / 2 + window_height / 2;
@@ -2434,7 +2512,9 @@ DocumentPos PdfViewWidget::window_pos_to_overview_pos(NormalizedWindowPos window
     float relative_window_x = static_cast<float>(window_x - overview_h_mid) / zoom_level;
     float relative_window_y = static_cast<float>(window_y - overview_mid) / zoom_level;
 
-    float page_half_width = target->get_page_width(docpos.page) / 2.0f;
+    float page_half_width = (docpos.page >= 0 && docpos.page < target->num_pages())
+        ? target->get_page_width(docpos.page) / 2.0f
+        : 0.0f;
     float doc_offset_x = -docpos.x + relative_window_x + page_half_width;
     float doc_offset_y = docpos.y + relative_window_y;
     int doc_page = docpos.page;
@@ -2662,14 +2742,31 @@ Document* PdfViewWidget::get_current_overview_document() {
 }
 
 float PdfViewWidget::get_overview_zoom_level(){
-
-    if (overview_page->zoom_level > 0){
+    if (!overview_page.has_value()) {
+        return 1.0f;
+    }
+    if (overview_page->zoom_level > 0.0f){
         return overview_page->zoom_level;
     }
-    DocumentPos docpos = doc(true)->absolute_to_page_pos_uncentered({ 0, overview_page->absolute_offset_y });
-    overview_page->zoom_level = (document_view->get_view_width() * overview_half_width) / doc(true)->get_page_width(docpos.page);
+    Document* target_doc = doc(true);
+    if (!target_doc || !document_view || target_doc->num_pages() <= 0) {
+        return 1.0f;
+    }
+    DocumentPos docpos = target_doc->absolute_to_page_pos_uncentered({ 0, overview_page->absolute_offset_y });
+    if (docpos.page < 0 || docpos.page >= target_doc->num_pages()) {
+        return 1.0f;
+    }
+    float page_width = target_doc->get_page_width(docpos.page);
+    int view_width = document_view->get_view_width();
+    if (page_width <= 0.0f || view_width <= 0 || overview_half_width <= 0.0f) {
+        return 1.0f;
+    }
+    float computed_zoom = (static_cast<float>(view_width) * overview_half_width) / page_width;
+    if (!std::isfinite(computed_zoom) || computed_zoom <= 0.0f) {
+        return 1.0f;
+    }
+    overview_page->zoom_level = computed_zoom;
     return overview_page->zoom_level;
-
 }
 
 NormalizedWindowPos PdfViewWidget::document_to_overview_pos(DocumentPos pos) {
@@ -2761,21 +2858,25 @@ int PdfViewWidget::find_search_index_for_visible_pages(std::vector<int>& visible
 }
 
 int PdfViewWidget::find_search_index_for_visible_page(int page, int breakpoint) {
+    if (search_results.empty()) {
+        return -1;
+    }
     // array is sorted, only one binary search
-    if ((breakpoint == search_results.size() - 1) || (search_results.size() == 1)) {
-        return find_search_result_for_page_range(page, 0, breakpoint);
+    const int last_index = static_cast<int>(search_results.size()) - 1;
+    if (breakpoint < 0 || breakpoint >= last_index || search_results.size() == 1) {
+        return find_search_result_for_page_range(page, 0, last_index);
     }
     else {
         int index = find_search_result_for_page_range(page, 0, breakpoint);
         if (index != -1) return index;
-        return find_search_result_for_page_range(page, breakpoint + 1, search_results.size() - 1);
+        return find_search_result_for_page_range(page, breakpoint + 1, last_index);
     }
 }
 
 int PdfViewWidget::find_search_results_breakpoint() {
     if (search_results.size() > 0) {
         int begin_index = 0;
-        int end_index = search_results.size() - 1;
+        int end_index = static_cast<int>(search_results.size()) - 1;
         return find_search_results_breakpoint_helper(begin_index, end_index);
     }
     else {
@@ -2784,8 +2885,18 @@ int PdfViewWidget::find_search_results_breakpoint() {
 }
 
 int PdfViewWidget::find_search_result_for_page_range(int page, int range_begin, int range_end) {
+    if (search_results.empty() || range_begin < 0 || range_end < 0) {
+        return -1;
+    }
     if (range_begin > range_end) {
         return find_search_result_for_page_range(page, range_end, range_begin);
+    }
+    const int max_index = static_cast<int>(search_results.size()) - 1;
+    if (range_begin > max_index) {
+        return -1;
+    }
+    if (range_end > max_index) {
+        range_end = max_index;
     }
 
     int midpoint = (range_begin + range_end) / 2;
@@ -2834,15 +2945,33 @@ std::vector<DocumentRect> PdfViewWidget::get_highlight_word_rects() {
 }
 
 void PdfViewWidget::get_custom_color_transform_matrix(float matrix_data[16]) {
-    float inputs_inverse[16] = { 0, 1, 0, 0, -1, 1, -1, 1, 1, -1, 0, 0, 0, -1, 1, 0 };
-    float outputs[16] = {
-        CUSTOM_BACKGROUND_COLOR[0], CUSTOM_TEXT_COLOR[0], 1, 0,
-        CUSTOM_BACKGROUND_COLOR[1], CUSTOM_TEXT_COLOR[1], CUSTOM_COLOR_CONTRAST * (1 - CUSTOM_BACKGROUND_COLOR[1]), CUSTOM_COLOR_CONTRAST * (1 - CUSTOM_BACKGROUND_COLOR[1]),
-        CUSTOM_BACKGROUND_COLOR[2], CUSTOM_TEXT_COLOR[2], 0, 1,
-        1, 1, 1, 1,
-    };
+    if (!custom_color_matrix_valid ||
+        cached_custom_contrast != CUSTOM_COLOR_CONTRAST ||
+        cached_custom_bg[0] != CUSTOM_BACKGROUND_COLOR[0] ||
+        cached_custom_bg[1] != CUSTOM_BACKGROUND_COLOR[1] ||
+        cached_custom_bg[2] != CUSTOM_BACKGROUND_COLOR[2] ||
+        cached_custom_fg[0] != CUSTOM_TEXT_COLOR[0] ||
+        cached_custom_fg[1] != CUSTOM_TEXT_COLOR[1] ||
+        cached_custom_fg[2] != CUSTOM_TEXT_COLOR[2]) {
+        float inputs_inverse[16] = { 0, 1, 0, 0, -1, 1, -1, 1, 1, -1, 0, 0, 0, -1, 1, 0 };
+        float outputs[16] = {
+            CUSTOM_BACKGROUND_COLOR[0], CUSTOM_TEXT_COLOR[0], 1, 0,
+            CUSTOM_BACKGROUND_COLOR[1], CUSTOM_TEXT_COLOR[1], CUSTOM_COLOR_CONTRAST * (1 - CUSTOM_BACKGROUND_COLOR[1]), CUSTOM_COLOR_CONTRAST * (1 - CUSTOM_BACKGROUND_COLOR[1]),
+            CUSTOM_BACKGROUND_COLOR[2], CUSTOM_TEXT_COLOR[2], 0, 1,
+            1, 1, 1, 1,
+        };
 
-    matmul<4, 4, 4>(outputs, inputs_inverse, matrix_data);
+        matmul<4, 4, 4>(outputs, inputs_inverse, cached_custom_color_matrix);
+        cached_custom_bg[0] = CUSTOM_BACKGROUND_COLOR[0];
+        cached_custom_bg[1] = CUSTOM_BACKGROUND_COLOR[1];
+        cached_custom_bg[2] = CUSTOM_BACKGROUND_COLOR[2];
+        cached_custom_fg[0] = CUSTOM_TEXT_COLOR[0];
+        cached_custom_fg[1] = CUSTOM_TEXT_COLOR[1];
+        cached_custom_fg[2] = CUSTOM_TEXT_COLOR[2];
+        cached_custom_contrast = CUSTOM_COLOR_CONTRAST;
+        custom_color_matrix_valid = true;
+    }
+    std::copy_n(cached_custom_color_matrix, 16, matrix_data);
 }
 
 void PdfViewWidget::get_background_color(float out_background[3]) {
@@ -2886,8 +3015,9 @@ std::map<int, std::vector<MarkedDataRect>> PdfViewWidget::get_marked_data_rect_m
 }
 
 void PdfViewWidget::bind_points(const std::vector<float>& points) {
+    if (points.empty()) return;
     bindBuffer(Gpu::ArrayBuffer, scene_resources.line_points_buffer_object);
-    bufferData(Gpu::ArrayBuffer, sizeof(points[0]) * points.size(), &points[0], Gpu::DynamicDraw);
+    bufferData(Gpu::ArrayBuffer, sizeof(points[0]) * points.size(), points.data(), Gpu::DynamicDraw);
     vertexAttribute(0, 2, Gpu::Float, false, 0, 0);
 }
 
@@ -3237,14 +3367,12 @@ CompiledDrawingData PdfViewWidget::compile_drawings_into_vertex_and_index_buffer
 }
 
 void PdfViewWidget::render_compiled_drawings() {
-    //NormalizedWindowPos res;
-    //float half_width = static_cast<float>(view_width) / zoom_level / 2;
-    //float half_height = static_cast<float>(view_height) / zoom_level / 2;
+    if (!scratchpad->cached_compiled_drawing_data.has_value() ||
+        scratchpad->get_view_width() <= 0 ||
+        scratchpad->get_view_height() <= 0) {
+        return;
+    }
 
-    //res.x = (abs.x + offset_x) / half_width;
-    //res.y = (-abs.y + offset_y) / half_height;
-    // res.x = abs.x / half_width + offset_x / half_width
-    //return res;
     float mode_highlight_colors[26 * 3];
     for (int i = 0; i < 26; i++) {
         auto res = cc3(&HIGHLIGHT_COLORS[3 * i]);
@@ -3253,19 +3381,15 @@ void PdfViewWidget::render_compiled_drawings() {
         mode_highlight_colors[i * 3 + 2] = res[2];
     }
 
-    if (scratchpad->cached_compiled_drawing_data.has_value() &&
-        scratchpad->get_view_width() > 0 &&
-        scratchpad->get_view_height() > 0) {
-        float scale[] = {
-            2 * scratchpad->get_zoom_level() / scratchpad->get_view_width() ,
-            2 * scratchpad->get_zoom_level() / scratchpad->get_view_height()
-        };
-        float offset[] = { scratchpad->get_offset_x() * scale[0], scratchpad->get_offset_y() * scale[1]};
-        float color[] = { 1.0f, 0.0f, 0.0f, 1.0f };
-        //float color[] = {1.0f, 0.0f, 0.0f, 1.0f};
+    float scale[] = {
+        2 * scratchpad->get_zoom_level() / scratchpad->get_view_width(),
+        2 * scratchpad->get_zoom_level() / scratchpad->get_view_height()
+    };
+    float offset[] = { scratchpad->get_offset_x() * scale[0], scratchpad->get_offset_y() * scale[1] };
 
-        bindVertexLayout(scratchpad->cached_compiled_drawing_data->vao);
+    bindVertexLayout(scratchpad->cached_compiled_drawing_data->vao);
 
+    if (scratchpad->cached_compiled_drawing_data->n_elements > 0) {
         bindBuffer(Gpu::ArrayBuffer, scratchpad->cached_compiled_drawing_data->vertex_buffer);
         vertexAttribute(0, 2, Gpu::Float, false, 0, 0);
         enableAttribute(0);
@@ -3274,18 +3398,17 @@ void PdfViewWidget::render_compiled_drawings() {
         integerVertexAttribute(1, 1, Gpu::Int, 0, 0);
         enableAttribute(1);
 
-
         bindBuffer(Gpu::ElementBuffer, scratchpad->cached_compiled_drawing_data->index_buffer);
 
         useProgram(scene_resources.compiled_drawing_program);
         uniform2fv(scene_resources.compiled_drawing_offset_uniform_location, 1, offset);
         uniform2fv(scene_resources.compiled_drawing_scale_uniform_location, 1, scale);
         uniform3fv(scene_resources.compiled_drawing_colors_uniform_location, 26, mode_highlight_colors);
-        //uniform4fv(scene_resources.compiled_drawing_color_uniform_location, 1, color);
         enable(Gpu::PrimitiveRestart);
         drawElements(Gpu::TriangleStrip, scratchpad->cached_compiled_drawing_data->n_elements, Gpu::UnsignedInt, 0);
+    }
 
-        //// bind dots buffers
+    if (scratchpad->cached_compiled_drawing_data->n_dot_elements > 0) {
         bindBuffer(Gpu::ArrayBuffer, scratchpad->cached_compiled_drawing_data->dots_vertex_buffer);
         vertexAttribute(0, 2, Gpu::Float, false, 0, 0);
         enableAttribute(0);
@@ -3308,13 +3431,12 @@ void PdfViewWidget::render_compiled_drawings() {
         enable(Gpu::Blend);
         drawElements(Gpu::TriangleStrip, scratchpad->cached_compiled_drawing_data->n_dot_elements, Gpu::UnsignedInt, 0);
         disable(Gpu::Blend);
-
     }
 }
 
 void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<FreehandDrawing>& drawings, bool highlighted) {
 
-    if (drawings.size() == 0) return;
+    if (drawings.empty() || !dv || width() <= 0 || height() <= 0) return;
 
     enable(Gpu::Blend);
     blendFuncSeparate(Gpu::SrcAlpha, Gpu::OneMinusSrcAlpha, Gpu::One, Gpu::One);
@@ -3322,18 +3444,21 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
     clear(Gpu::DepthBuffer);
 
     const int N_POINT_VERTICES = 10;
-    float thickness_x = dv->get_zoom_level() / width();
-    float thickness_y = dv->get_zoom_level() / height();
+    const float widget_w = static_cast<float>(width());
+    const float widget_h = static_cast<float>(height());
+    const float thickness_x = dv->get_zoom_level() / widget_w;
+    const float thickness_y = dv->get_zoom_level() / widget_h;
+    const float max_thickness_scale = std::max(thickness_x, thickness_y);
 
-    for (int i = drawings.size() - 1; i >= 0; i--) {
+    bool cached_color_valid[26] = {};
+    float cached_colors[26][3] = {};
+
+    for (int i = static_cast<int>(drawings.size()) - 1; i >= 0; i--) {
         const auto& drawing_ref = drawings[i];
         FreehandDrawing smoothed_drawing;
         const FreehandDrawing& drawing = DEBUG_SMOOTH_FREEHAND_DRAWINGS ? (smoothed_drawing = smoothen_drawing(drawing_ref)) : drawing_ref;
-        //if (drawings.size() % 2 == 0){
-        //    drawing = smoothen_drawing(drawing);
-        //}
 
-        if (drawing.points.size() <= 0) {
+        if (drawing.points.empty()) {
             continue;
         }
         const int type_idx = drawing.type - 'a';
@@ -3344,84 +3469,107 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
             continue;
         }
 
-        float current_drawing_color_[4] = { HIGHLIGHT_COLORS[type_idx * 3],
-            HIGHLIGHT_COLORS[type_idx * 3 + 1],
-             HIGHLIGHT_COLORS[type_idx * 3 + 2],
-            drawing.alpha
-        };
-        float current_drawing_color[4] = {0};
-        get_color_for_current_mode(current_drawing_color_, current_drawing_color);
-        current_drawing_color[3] = current_drawing_color_[3];
-
+        float current_drawing_color[4];
         if (highlighted) {
             current_drawing_color[0] = 1.0f;
             current_drawing_color[1] = 1.0f;
             current_drawing_color[2] = 0.0f;
-
         }
+        else {
+            if (!cached_color_valid[type_idx]) {
+                get_color_for_current_mode(&HIGHLIGHT_COLORS[type_idx * 3], cached_colors[type_idx]);
+                cached_color_valid[type_idx] = true;
+            }
+            current_drawing_color[0] = cached_colors[type_idx][0];
+            current_drawing_color[1] = cached_colors[type_idx][1];
+            current_drawing_color[2] = cached_colors[type_idx][2];
+        }
+        current_drawing_color[3] = drawing.alpha;
 
         if (drawing.points.size() == 1) {
-            std::vector<float> coordinates;
-            //float window_x, window_y;
             float thickness = drawing.points[0].thickness;
-
             NormalizedWindowPos window_pos = dv->absolute_to_window_pos({ drawing.points[0].pos.x, drawing.points[0].pos.y });
-            add_coordinates_for_window_point(dv, window_pos.x, window_pos.y, thickness * 2, N_POINT_VERTICES, coordinates);
+            const float radius_x = thickness * thickness_x;
+            const float radius_y = thickness * thickness_y;
+            if (window_pos.x + radius_x < -1.0f || window_pos.x - radius_x > 1.0f ||
+                window_pos.y + radius_y < -1.0f || window_pos.y - radius_y > 1.0f) {
+                continue;
+            }
+            scratch_drawing_coordinates.clear();
+            add_coordinates_for_window_point(dv, window_pos.x, window_pos.y, thickness * 2, N_POINT_VERTICES, scratch_drawing_coordinates);
 
-            bind_points(coordinates);
+            bind_points(scratch_drawing_coordinates);
             uniform4fv(scene_resources.freehand_line_color_uniform_location, 1, current_drawing_color);
-            drawArrays(Gpu::TriangleFan, 0, coordinates.size() / 2);
+            drawArrays(Gpu::TriangleFan, 0, static_cast<int>(scratch_drawing_coordinates.size() / 2));
             continue;
         }
 
         if (DEBUG_DISPLAY_FREEHAND_POINTS) {
-            for (auto point : drawing.points) {
-                std::vector<float> coordinates;
-                //float window_x, window_y;
-                float thickness = drawing.points[0].thickness;
-
+            float thickness = drawing.points[0].thickness;
+            for (const auto& point : drawing.points) {
+                scratch_drawing_coordinates.clear();
                 NormalizedWindowPos window_pos = dv->absolute_to_window_pos({ point.pos.x, point.pos.y });
-                add_coordinates_for_window_point(dv, window_pos.x, window_pos.y, thickness * 2, N_POINT_VERTICES, coordinates);
+                add_coordinates_for_window_point(dv, window_pos.x, window_pos.y, thickness * 2, N_POINT_VERTICES, scratch_drawing_coordinates);
 
-                bind_points(coordinates);
+                bind_points(scratch_drawing_coordinates);
                 uniform4fv(scene_resources.freehand_line_color_uniform_location, 1, current_drawing_color);
-                drawArrays(Gpu::TriangleFan, 0, coordinates.size() / 2);
+                drawArrays(Gpu::TriangleFan, 0, static_cast<int>(scratch_drawing_coordinates.size() / 2));
             }
+            continue;
+        }
+
+        const float highlight_factor = highlighted ? 3.0f : 1.0f;
+
+        scratch_drawing_window_positions.clear();
+        scratch_drawing_window_positions.reserve(drawing.points.size());
+
+        float min_wx = std::numeric_limits<float>::max();
+        float max_wx = -std::numeric_limits<float>::max();
+        float min_wy = std::numeric_limits<float>::max();
+        float max_wy = -std::numeric_limits<float>::max();
+        float max_thickness = 0.0f;
+
+        for (const auto& p : drawing.points) {
+            NormalizedWindowPos window_pos = dv->absolute_to_window_pos({ p.pos.x, p.pos.y });
+            scratch_drawing_window_positions.push_back(window_pos);
+            min_wx = std::min(min_wx, window_pos.x);
+            max_wx = std::max(max_wx, window_pos.x);
+            min_wy = std::min(min_wy, window_pos.y);
+            max_wy = std::max(max_wy, window_pos.y);
+            max_thickness = std::max(max_thickness, std::abs(p.thickness));
+        }
+
+        const float margin = max_thickness * max_thickness_scale * highlight_factor;
+        if (max_wx + margin < -1.0f || min_wx - margin > 1.0f ||
+            max_wy + margin < -1.0f || min_wy - margin > 1.0f) {
             continue;
         }
 
         uniform4fv(scene_resources.freehand_line_color_uniform_location, 1, current_drawing_color);
 
-        std::vector<NormalizedWindowPos> window_positions;
-        window_positions.reserve(drawing.points.size());
+        const auto& window_positions = scratch_drawing_window_positions;
+        auto& coordinates = scratch_drawing_coordinates;
+        auto& begin_point_coordinates = scratch_drawing_begin_point_coords;
+        auto& end_point_coordinates = scratch_drawing_end_point_coords;
+        coordinates.clear();
+        coordinates.reserve((drawing.points.size() - 1) * 8 + 4);
+        begin_point_coordinates.clear();
+        end_point_coordinates.clear();
 
-        for (auto p : drawing.points) {
-            NormalizedWindowPos window_pos = dv->absolute_to_window_pos({ p.pos.x, p.pos.y });
-            window_positions.push_back(NormalizedWindowPos{ window_pos.x, window_pos.y });
-        }
-
-        std::vector<float> coordinates;
-        /* coordinates.reserve(drawing.points.size() * 8 - 4); */
-        std::vector<float> begin_point_coordinates;
-        std::vector<float> end_point_coordinates;
-        /* std::vector<std::vector<float>> all_point_coordinates; */
-
-        float first_line_x = (window_positions[1].x - window_positions[0].x) * width();
-        float first_line_y = (window_positions[1].y - window_positions[0].y) * height();
-        float first_line_size = sqrt(first_line_x * first_line_x + first_line_y * first_line_y);
+        float first_line_x = (window_positions[1].x - window_positions[0].x) * widget_w;
+        float first_line_y = (window_positions[1].y - window_positions[0].y) * widget_h;
+        float first_line_size = std::sqrt(first_line_x * first_line_x + first_line_y * first_line_y);
         if (first_line_size > 1e-6f) {
-            first_line_x = first_line_x / first_line_size;
-            first_line_y = first_line_y / first_line_size;
+            first_line_x /= first_line_size;
+            first_line_y /= first_line_size;
         }
         else {
             first_line_x = 1.0f;
             first_line_y = 0.0f;
         }
-        float highlight_factor = highlighted ? 3.0f : 1.0f;
 
         float first_ortho_x = -first_line_y * thickness_x * drawing.points[0].thickness * highlight_factor;
         float first_ortho_y = first_line_x * thickness_y * drawing.points[0].thickness * highlight_factor;
-
 
         coordinates.push_back(window_positions[0].x - first_ortho_x);
         coordinates.push_back(window_positions[0].y - first_ortho_y);
@@ -3431,13 +3579,14 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
         float prev_line_x = first_line_x;
         float prev_line_y = first_line_y;
 
-        for (int line_index = 0; line_index < drawing.points.size() - 1; line_index++) {
-            float line_direction_x = (window_positions[line_index + 1].x - window_positions[line_index].x) * width();
-            float line_direction_y = (window_positions[line_index + 1].y - window_positions[line_index].y) * height();
-            float line_size = sqrt(line_direction_x * line_direction_x + line_direction_y * line_direction_y);
+        const size_t num_segments = drawing.points.size() - 1;
+        for (size_t line_index = 0; line_index < num_segments; line_index++) {
+            float line_direction_x = (window_positions[line_index + 1].x - window_positions[line_index].x) * widget_w;
+            float line_direction_y = (window_positions[line_index + 1].y - window_positions[line_index].y) * widget_h;
+            float line_size = std::sqrt(line_direction_x * line_direction_x + line_direction_y * line_direction_y);
             if (line_size > 1e-6f) {
-                line_direction_x = line_direction_x / line_size;
-                line_direction_y = line_direction_y / line_size;
+                line_direction_x /= line_size;
+                line_direction_y /= line_size;
             }
             else {
                 line_direction_x = prev_line_x;
@@ -3450,8 +3599,6 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
             float ortho_x2 = -line_direction_y * thickness_x * drawing.points[line_index + 1].thickness * highlight_factor;
             float ortho_y2 = line_direction_x * thickness_y * drawing.points[line_index + 1].thickness * highlight_factor;
 
-            float dot_prod_with_prev_direction = (prev_line_x * line_direction_x + prev_line_y * line_direction_y);
-
             coordinates.push_back(window_positions[line_index].x - ortho_x1);
             coordinates.push_back(window_positions[line_index].y - ortho_y1);
             coordinates.push_back(window_positions[line_index].x + ortho_x1);
@@ -3461,11 +3608,6 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
             coordinates.push_back(window_positions[line_index + 1].y - ortho_y1);
             coordinates.push_back(window_positions[line_index + 1].x + ortho_x2);
             coordinates.push_back(window_positions[line_index + 1].y + ortho_y2);
-
-            /* std::vector<float> point_coordinates; */
-            /* add_coordinates_for_window_point(dv, window_positions[line_index+1].x, window_positions[line_index+1].y, drawing.points[line_index+1].thickness * 2, N_POINT_VERTICES, point_coordinates); */
-            /* all_point_coordinates.push_back(point_coordinates); */
-
         }
 
         add_coordinates_for_window_point(dv,
@@ -3478,18 +3620,13 @@ void PdfViewWidget::render_drawings(DocumentView* dv, const std::vector<Freehand
 
         //draw the lines
         bind_points(coordinates);
-        drawArrays(Gpu::TriangleStrip, 0, coordinates.size() / 2);
+        drawArrays(Gpu::TriangleStrip, 0, static_cast<int>(coordinates.size() / 2));
 
         // draw a point at the start and end of drawing
         bind_points(begin_point_coordinates);
-        drawArrays(Gpu::TriangleFan, 0, begin_point_coordinates.size() / 2);
+        drawArrays(Gpu::TriangleFan, 0, static_cast<int>(begin_point_coordinates.size() / 2));
         bind_points(end_point_coordinates);
-        drawArrays(Gpu::TriangleFan, 0, end_point_coordinates.size() / 2);
-
-        //for (auto coords : all_point_coordinates) {
-        //    bind_points(coords);
-        //    drawArrays(Gpu::TriangleFan, 0, coords.size() / 2);
-        //}
+        drawArrays(Gpu::TriangleFan, 0, static_cast<int>(end_point_coordinates.size() / 2));
     }
     disable(Gpu::DepthTest);
     disable(Gpu::Blend);
@@ -3501,36 +3638,25 @@ bool PdfViewWidget::is_normalized_y_in_window(float y) {
 }
 
 bool PdfViewWidget::is_normalized_y_range_in_window(float y0, float y1) {
-    if (y0 <= -1.0 && y1 >= 1.0f) return true;
-    return is_normalized_y_in_window(y0) || is_normalized_y_in_window(y1);
+    return range_intersects(y0, y1, -1.0f, 1.0f);
 }
 
 void PdfViewWidget::render_portal_rect(AbsoluteRect portal_rect, bool is_pending) {
+    if (!document_view || document_view->get_view_width() <= 0 || document_view->get_view_height() <= 0) {
+        return;
+    }
     NormalizedWindowRect window_rect = portal_rect.to_window_normalized(document_view);
 
-    if (is_normalized_y_range_in_window(window_rect.y0, window_rect.y1)) {
+    if (rects_intersect(window_rect, NormalizedWindowRect({ -1.0f, -1.0f, 1.0f, 1.0f }))) {
         fz_irect portal_window_rect = document_view->normalized_to_window_rect(window_rect);
         QRect window_qrect = QRect(portal_window_rect.x0, portal_window_rect.y0, fz_irect_width(portal_window_rect), fz_irect_height(portal_window_rect));
-        QColor fill_color = QColor(255, 0, 0);
-        if (is_pending) {
-            fill_color = QColor(255, 255, 0);
-        }
 
         if (is_pending) {
             hourglass_icon.paint(overlayPainter(), window_qrect);
         }
-        else{
+        else {
             render_ui_icon_for_current_color_mode(portal_icon, portal_icon_white, window_qrect);
         }
-        //overlayPainter()->fillRect(portal_window_rect.x0, portal_window_rect.y0, fz_irect_width(portal_window_rect), fz_irect_height(portal_window_rect), fill_color);
-
-        //QFont font = overlayPainter()->font();
-        //font.setPointSizeF(5.0f * document_view->get_zoom_level());
-        //overlayPainter()->setFont(font);
-
-        //overlayPainter()->setPen(QColor(0, 0, 0));
-        //overlayPainter()->drawRect(portal_window_rect.x0, portal_window_rect.y0, fz_irect_width(portal_window_rect), fz_irect_height(portal_window_rect));
-        //overlayPainter()->drawText(window_qrect, Qt::AlignCenter, "P");
     }
 }
 
@@ -3705,13 +3831,14 @@ void PdfViewWidget::render_ui_icon_for_current_color_mode(const QIcon& icon_blac
     }
     int num_adjust_pixels = static_cast<int>(window_qrect.width() * 0.065f);
 
-    overlayPainter()->fillRect(window_qrect.adjusted(num_adjust_pixels, num_adjust_pixels, -num_adjust_pixels, -num_adjust_pixels), convert_float3_to_qcolor(mode_color));
+    QPainter* painter = overlayPainter();
+    painter->fillRect(window_qrect.adjusted(num_adjust_pixels, num_adjust_pixels, -num_adjust_pixels, -num_adjust_pixels), convert_float3_to_qcolor(mode_color));
 
     if (is_bright(mode_color)){
-        icon_black.paint(overlayPainter(), window_qrect);
+        icon_black.paint(painter, window_qrect);
     }
     else{
-        icon_white.paint(overlayPainter(), window_qrect);
+        icon_white.paint(painter, window_qrect);
     }
 }
 
@@ -3737,35 +3864,45 @@ void PdfViewWidget::render_highlight_annotations(){
     if (document_view->get_document()->can_use_highlights()) {
         const std::vector<Highlight>& highlights = document_view->get_document()->get_highlights();
         std::vector<int> visible_highlight_indices = document_view->get_visible_highlight_indices();
+        if (visible_highlight_indices.empty()) return;
+
+        uniform1f(scene_resources.highlight_opacity_uniform_location, 0.3f);
+        bool has_last_type = false;
+        char last_type = 0;
 
         for (size_t ind = 0; ind < visible_highlight_indices.size(); ind++) {
             int i = visible_highlight_indices[ind];
-                for (size_t j = 0; j < highlights[i].highlight_rects.size(); j++) {
-                    //uniform3fv(scene_resources.highlight_color_uniform_location, 1, &HIGHLIGHT_COLORS[(highlights[i].type - 'a') * 3]);
-                    std::array<float, 3> adjusted_highlight_color;
-                    get_color_for_current_mode(get_highlight_type_color(highlights[i].type), &adjusted_highlight_color[0]);
+            if (i < 0 || static_cast<size_t>(i) >= highlights.size()) continue;
+            const Highlight& hl = highlights[i];
+            if (hl.highlight_rects.empty()) continue;
 
-                    //uniform3fv(scene_resources.highlight_color_uniform_location, 1, get_highlight_type_color(highlights[i].type));
-                    uniform3fv(scene_resources.highlight_color_uniform_location, 1, &adjusted_highlight_color[0]);
-                    uniform1f(scene_resources.highlight_opacity_uniform_location, 0.3f);
+            if (!has_last_type || hl.type != last_type) {
+                std::array<float, 3> adjusted_highlight_color;
+                get_color_for_current_mode(get_highlight_type_color(hl.type), &adjusted_highlight_color[0]);
+                uniform3fv(scene_resources.highlight_color_uniform_location, 1, &adjusted_highlight_color[0]);
+                last_type = hl.type;
+                has_last_type = true;
+            }
 
-                    int flags = 0;
-                    if (std::isupper(highlights[i].type)) {
-                        flags |= HRF_UNDERLINE;
-                    }
-                    if (highlights[i].type == '_') {
-                        flags |= HRF_STRIKE;
-                    }
-                    if (flags == 0) {
-                        flags |= HRF_FILL;
-                        if (i == selected_highlight_index) {
-                            flags |= HRF_BORDER;
-                        }
-                    }
-                    render_highlight_absolute(scene_resources.highlight_program,
-                            highlights[i].highlight_rects[j],
-                            flags);
+            int flags = 0;
+            if (std::isupper(static_cast<unsigned char>(hl.type))) {
+                flags |= HRF_UNDERLINE;
+            }
+            if (hl.type == '_') {
+                flags |= HRF_STRIKE;
+            }
+            if (flags == 0) {
+                flags |= HRF_FILL;
+                if (i == selected_highlight_index) {
+                    flags |= HRF_BORDER;
                 }
+            }
+
+            for (size_t j = 0; j < hl.highlight_rects.size(); j++) {
+                render_highlight_absolute(scene_resources.highlight_program,
+                        hl.highlight_rects[j],
+                        flags);
+            }
         }
     }
 }

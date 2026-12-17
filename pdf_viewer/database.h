@@ -28,10 +28,10 @@ private:
     bool create_marks_table();
     bool create_bookmarks_table();
     bool create_links_table();
-    void create_tables();
     bool create_document_hash_table();
     bool create_highlights_table();
 public:
+    void create_tables();
     ~DatabaseManager();
     bool open(const std::wstring& local_db_file_path, const std::wstring& global_db_file_path);
     bool select_opened_book(const std::string& book_path, std::vector<OpenedBookState>& out_result);
@@ -118,6 +118,7 @@ public:
     int get_version();
     int set_version();
     bool run_schema_query(const char* query);
+    bool get_pragma_value(const char* pragma_name, std::string& out_value, bool use_local = false);
     bool migrate_version_0_to_1();
     bool migrate_version_1_to_2();
     bool select_all_mark_ids(std::vector<int>& mark_ids);

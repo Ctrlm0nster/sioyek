@@ -1,6 +1,7 @@
 #include "config.h"
 #include "utils.h"
 #include <cassert>
+#include <cwctype>
 #include <map>
 #include <stdexcept>
 #include <qdir.h>
@@ -350,22 +351,97 @@ std::wstring MIDDLE_RIGHT_RECT_TAP_COMMAND = L"";
 std::wstring MIDDLE_RIGHT_RECT_HOLD_COMMAND = L"";
 
 
+std::shared_mutex& get_config_rw_mutex() {
+    static std::shared_mutex config_rw_mutex;
+    return config_rw_mutex;
+}
+
+BackgroundConfigSnapshot get_background_config_snapshot() {
+    std::shared_lock<std::shared_mutex> lock(get_config_rw_mutex());
+    BackgroundConfigSnapshot snap;
+    snap.super_fast_search = SUPER_FAST_SEARCH;
+    snap.create_table_of_contents_if_not_exists = CREATE_TABLE_OF_CONTENTS_IF_NOT_EXISTS;
+    snap.max_created_table_of_contents_size = MAX_CREATED_TABLE_OF_CONTENTS_SIZE;
+    snap.epub_width = EPUB_WIDTH;
+    snap.epub_height = EPUB_HEIGHT;
+    snap.epub_font_size = EPUB_FONT_SIZE;
+    snap.epub_line_spacing = EPUB_LINE_SPACING;
+    snap.epub_css = EPUB_CSS;
+    snap.case_sensitive_search = CASE_SENSITIVE_SEARCH;
+    snap.smartcase_search = SMARTCASE_SEARCH;
+    snap.gamma = GAMMA;
+    snap.dark_mode_contrast = DARK_MODE_CONTRAST;
+    snap.custom_color_contrast = CUSTOM_COLOR_CONTRAST;
+    snap.custom_background_color = {
+        CUSTOM_BACKGROUND_COLOR[0],
+        CUSTOM_BACKGROUND_COLOR[1],
+        CUSTOM_BACKGROUND_COLOR[2]
+    };
+    snap.custom_text_color = {
+        CUSTOM_TEXT_COLOR[0],
+        CUSTOM_TEXT_COLOR[1],
+        CUSTOM_TEXT_COLOR[2]
+    };
+    snap.paper_download_autodetect_paper_name = PAPER_DOWNLOAD_AUTODETECT_PAPER_NAME;
+    snap.verbose = VERBOSE;
+    snap.shared_database_path = SHARED_DATABASE_PATH;
+    snap.annotations_dir_path = ANNOTATIONS_DIR_PATH;
+    snap.exact_highlight_select = EXACT_HIGHLIGHT_SELECT;
+    snap.lighten_colors_when_embedding_annotations = LIGHTEN_COLORS_WHEN_EMBEDDING_ANNOTATIONS;
+    snap.use_page_labels_in_table_of_contents = USE_PAGE_LABELS_IN_TABLE_OF_CONTENTS;
+    return snap;
+}
+
+std::wstring get_epub_css_snapshot() {
+    std::shared_lock<std::shared_mutex> lock(get_config_rw_mutex());
+    return EPUB_CSS;
+}
+
+bool get_super_fast_search_snapshot() {
+    std::shared_lock<std::shared_mutex> lock(get_config_rw_mutex());
+    return SUPER_FAST_SEARCH;
+}
+
+void get_epub_layout_params_snapshot(float* out_width, float* out_height, float* out_font_size, std::wstring* out_css) {
+    std::shared_lock<std::shared_mutex> lock(get_config_rw_mutex());
+    if (out_width) *out_width = EPUB_WIDTH;
+    if (out_height) *out_height = EPUB_HEIGHT;
+    if (out_font_size) *out_font_size = EPUB_FONT_SIZE;
+    if (out_css) *out_css = EPUB_CSS;
+}
+
+void set_epub_dimensions_thread_safe(float width, float height) {
+    std::unique_lock<std::shared_mutex> lock(get_config_rw_mutex());
+    EPUB_WIDTH = width;
+    EPUB_HEIGHT = height;
+}
+
+BackgroundConfigSnapshot ConfigManager::get_background_snapshot() const {
+    return get_background_config_snapshot();
+}
+
 bool UIRect::contains(NormalizedWindowPos window_pos) {
     return enabled && (window_pos.x >= left) && (window_pos.x <= right) && (-window_pos.y <= bottom) && (-window_pos.y >= top);
 }
 
 template<typename T>
 void* generic_deserializer(std::wstringstream& stream, void* res_, bool* changed) {
+    if (!res_) return nullptr;
     T* res = static_cast<T*>(res_);
     T prev_value = *res;
-    stream >> *res;
-    if (changed != nullptr) {
-        if (prev_value != *res) {
-            *changed = true;
-        }
-        else {
+    T parsed = prev_value;
+    if (!(stream >> parsed)) {
+        if (changed != nullptr) {
             *changed = false;
         }
+        return res;
+    }
+    const bool did_change = (prev_value != parsed);
+    if (did_change) {
+        *res = parsed;
+    }
+    if (changed != nullptr) {
+        *changed = did_change;
     }
     return res;
 }
@@ -390,23 +466,21 @@ void rect_serializer(void* rect_pointer, std::wstringstream& stream) {
 
 void* string_deserializer(std::wstringstream& stream, void* res_, bool* changed) {
     assert(res_ != nullptr);
-    //delete res_;
+    if (!res_) return nullptr;
 
     std::wstring* res = static_cast<std::wstring*>(res_);
     std::wstring prev_value = *res;
-    res->clear();
-    std::getline(stream, *res);
-    while (iswspace((*res)[0])) {
-        res->erase(res->begin());
-
+    std::wstring parsed;
+    std::getline(stream, parsed);
+    while (!parsed.empty() && std::iswspace(static_cast<wint_t>(parsed[0]))) {
+        parsed.erase(parsed.begin());
+    }
+    const bool did_change = (prev_value != parsed);
+    if (did_change) {
+        *res = std::move(parsed);
     }
     if (changed != nullptr) {
-        if (prev_value != *res) {
-            *changed = true;
-        }
-        else {
-            *changed = false;
-        }
+        *changed = did_change;
     }
     return res;
 }
@@ -437,20 +511,23 @@ void* rect_deserializer(std::wstringstream& stream, void* res_, bool* changed) {
         return nullptr;
     }
     UIRect prev_value = *res;
-    stream >> res->enabled >> res->left >> res->right >> res->top >> res->bottom;
-    if (changed) {
-        UIRect new_value = *res;
-        if ((prev_value.bottom != new_value.bottom) ||
-            (prev_value.top != new_value.top) ||
-            (prev_value.left != new_value.left) ||
-            (prev_value.right != new_value.right) ||
-            (prev_value.enabled != new_value.enabled)) {
-            *changed = true;
-        }
-        else {
+    UIRect parsed = prev_value;
+    if (!(stream >> parsed.enabled >> parsed.left >> parsed.right >> parsed.top >> parsed.bottom)) {
+        if (changed) {
             *changed = false;
         }
-
+        return res;
+    }
+    const bool did_change = (prev_value.bottom != parsed.bottom) ||
+        (prev_value.top != parsed.top) ||
+        (prev_value.left != parsed.left) ||
+        (prev_value.right != parsed.right) ||
+        (prev_value.enabled != parsed.enabled);
+    if (did_change) {
+        *res = parsed;
+    }
+    if (changed) {
+        *changed = did_change;
     }
 
     return res;
@@ -475,16 +552,28 @@ void* vec_n_deserializer(std::wstringstream& stream, void* res_, bool* changed) 
         return nullptr;
     }
     T prev_value[N];
+    T parsed[N];
     for (int i = 0; i < N; i++) {
         prev_value[i] = *(res + i);
+        parsed[i] = prev_value[i];
     }
 
     for (int i = 0; i < N; i++) {
-        stream >> *(res + i);
+        if (!(stream >> parsed[i])) {
+            if (changed) {
+                *changed = false;
+            }
+            return res;
+        }
+    }
+    const bool did_change = are_vecs_different<N, T>(prev_value, parsed);
+    if (did_change) {
+        for (int i = 0; i < N; i++) {
+            *(res + i) = parsed[i];
+        }
     }
     if (changed) {
-        *changed = are_vecs_different<N, T>(prev_value, res);
-
+        *changed = did_change;
     }
 
     return res;
@@ -499,30 +588,39 @@ void* colorn_deserializer(std::wstringstream& stream, void* res_, bool* changed)
         return nullptr;
     }
     float prev_value[N];
+    float parsed[N];
     for (int i = 0; i < N; i++) {
         prev_value[i] = *(res + i);
+        parsed[i] = prev_value[i];
     }
 
-    while (std::isspace(stream.peek())) {
+    while (stream.peek() != std::wstringstream::traits_type::eof() &&
+           std::iswspace(static_cast<wint_t>(stream.peek()))) {
         stream.ignore();
     }
-    if (stream.peek() == '#') {
+    if (stream.peek() == L'#') {
         std::wstring rest;
         std::getline(stream, rest);
-        hexademical_to_normalized_color(rest, res, N);
+        hexademical_to_normalized_color(rest, parsed, N);
     }
     else {
         for (int i = 0; i < N; i++) {
-            stream >> *(res + i);
+            if (!(stream >> parsed[i])) {
+                if (changed) {
+                    *changed = false;
+                }
+                return res;
+            }
+        }
+    }
+    const bool did_change = are_vecs_different<N, float>(prev_value, parsed);
+    if (did_change) {
+        for (int i = 0; i < N; i++) {
+            *(res + i) = parsed[i];
         }
     }
     if (changed) {
-        if (are_vecs_different<N, float>(prev_value, res)) {
-            *changed = true;
-        }
-        else {
-            *changed = false;
-        }
+        *changed = did_change;
     }
 
     return res;
@@ -1136,10 +1234,13 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
         configs.push_back({ execute_command_config_string, ConfigType::String, &EXECUTE_COMMANDS[letter - 'a'], string_serializer, string_deserializer, nullptr });
     }
 
-    config_name_index.reserve(configs.size());
-    for (size_t i = 0; i < configs.size(); i++) {
-        configs[i].save_value_into_default();
-        config_name_index.emplace(configs[i].name, i);
+    {
+        std::unique_lock<std::shared_mutex> lock(get_config_rw_mutex());
+        config_name_index.reserve(configs.size());
+        for (size_t i = 0; i < configs.size(); i++) {
+            configs[i].save_value_into_default();
+            config_name_index.emplace(configs[i].name, i);
+        }
     }
 
     deserialize(nullptr, default_path, auto_path, user_paths);
@@ -1174,45 +1275,54 @@ void ConfigManager::serialize_auto_configs(std::wofstream& stream) {
         return std::find(exceptions.begin(), exceptions.end(), config_name) != exceptions.end();
         };
 
-    for (auto& conf : configs) {
-        if (conf.is_auto && (!is_exception(conf.name))) {
-            if (conf.is_empty_string()) {
+    std::wstringstream out_buffer;
+    {
+        std::shared_lock<std::shared_mutex> lock(get_config_rw_mutex());
+        for (auto& conf : configs) {
+            if (conf.is_auto && (!is_exception(conf.name))) {
+                if (conf.is_empty_string()) {
+                    continue;
+                }
+                if (!conf.has_changed_from_default()) {
+                    continue;
+                }
+
+                std::wstringstream ss;
+                out_buffer << conf.name << " ";
+                if (conf.get_value()) {
+                    conf.serialize(conf.get_value(), ss);
+                }
+                out_buffer << ss.str() << L"\n";
+            }
+        }
+    }
+    stream << out_buffer.str();
+}
+void ConfigManager::serialize(const Path& path) {
+
+    std::wstringstream out_buffer;
+    {
+        std::shared_lock<std::shared_mutex> lock(get_config_rw_mutex());
+        for (auto& it : configs) {
+
+            if (it.is_empty_string()) {
                 continue;
             }
-            if (!conf.has_changed_from_default()) {
+            if (!it.has_changed_from_default()){
                 continue;
             }
 
             std::wstringstream ss;
-            stream << conf.name << " ";
-            if (conf.get_value()) {
-                conf.serialize(conf.get_value(), ss);
+            out_buffer << it.name << " ";
+            if (it.get_value()) {
+                it.serialize(it.get_value(), ss);
             }
-            stream << ss.str() << std::endl;
+            out_buffer << ss.str() << L"\n";
         }
     }
-}
-void ConfigManager::serialize(const Path& path) {
 
     std::wofstream file = open_wofstream(path.get_path());
-
-    for (auto& it : configs) {
-
-        if (it.is_empty_string()) {
-            continue;
-        }
-        if (!it.has_changed_from_default()){
-            continue;
-        }
-
-        std::wstringstream ss;
-        file << it.name << " ";
-        if (it.get_value()) {
-            it.serialize(it.get_value(), ss);
-        }
-        file << ss.str() << std::endl;
-    }
-
+    file << out_buffer.str();
     file.close();
 }
 
@@ -1270,19 +1380,21 @@ void ConfigManager::deserialize_file(std::vector<std::string>* changed_config_na
             std::wstring config_value;
             std::getline(ss, config_value);
             config_value = strip_string(config_value);
-            int space_index = config_value.find(L" ");
+            size_t space_index = config_value.find(L" ");
 
             if (conf_name == L"keymap") {
                 AdditionalKeymapData keymap_data;
                 keymap_data.file_name = file_path.get_path();
                 keymap_data.line_number = line_number;
                 keymap_data.keymap_string = QString::fromStdWString(config_value).trimmed().toStdWString();
+                std::unique_lock<std::shared_mutex> write_lock(get_config_rw_mutex());
                 ADDITIONAL_KEYMAPS.push_back(keymap_data);
             }
-            else if (space_index > 0) {
+            else if (space_index != std::wstring::npos && space_index > 0) {
                 std::wstring new_command_name = config_value.substr(0, space_index);
                 if (new_command_name[0] == '_') {
                     std::wstring command_value = config_value.substr(space_index + 1, config_value.size() - space_index - 1);
+                    std::unique_lock<std::shared_mutex> write_lock(get_config_rw_mutex());
 
                     if (conf_name == L"new_command") {
                         ADDITIONAL_COMMANDS[new_command_name] = command_value;
@@ -1332,29 +1444,30 @@ void ConfigManager::deserialize_file(std::vector<std::string>* changed_config_na
 
             std::wstringstream config_value_stream(config_value);
 
-            if (is_auto) {
-                conf->is_auto = true;
-            }
-
-            if ((conf != nullptr) && (conf->validator != nullptr)) {
+            if (conf->validator != nullptr) {
                 if (!conf->validator(config_value)) {
                     std::wcout << L"Error in config file " << file_path.get_path() << L" at line " << line_number << L" : " << line << L"\n";
                     continue;
                 }
             }
 
-            if (conf) {
-                bool changed = false;
-                auto deserialization_result = conf->deserialize(config_value_stream, conf->value, &changed);
+            bool changed = false;
+            void* deserialization_result = nullptr;
+            if (conf->deserialize != nullptr) {
+                std::unique_lock<std::shared_mutex> write_lock(get_config_rw_mutex());
+                if (is_auto) {
+                    conf->is_auto = true;
+                }
+                deserialization_result = conf->deserialize(config_value_stream, conf->value, &changed);
                 if (deserialization_result != nullptr) {
                     conf->value = deserialization_result;
                 }
-                else {
-                    std::wcout << L"Error in config file " << file_path.get_path() << L" at line " << line_number << L" : " << line << L"\n";
-                }
-                if (changed && (changed_config_names != nullptr)) {
-                    changed_config_names->push_back(utf8_encode(conf->name));
-                }
+            }
+            if (deserialization_result == nullptr) {
+                std::wcout << L"Error in config file " << file_path.get_path() << L" at line " << line_number << L" : " << line << L"\n";
+            }
+            if (changed && (changed_config_names != nullptr)) {
+                changed_config_names->push_back(utf8_encode(conf->name));
             }
         }
 
@@ -1364,11 +1477,14 @@ void ConfigManager::deserialize_file(std::vector<std::string>* changed_config_na
 
 void ConfigManager::deserialize(std::vector<std::string>* changed_config_names, const Path& default_file_path, const Path& auto_path, const std::vector<Path>& user_file_paths) {
 
-    ADDITIONAL_COMMANDS.clear();
-    ADDITIONAL_JAVASCRIPT_COMMANDS.clear();
-    ADDITIONAL_ASYNC_JAVASCRIPT_COMMANDS.clear();
-    ADDITIONAL_MACROS.clear();
-    ADDITIONAL_KEYMAPS.clear();
+    {
+        std::unique_lock<std::shared_mutex> write_lock(get_config_rw_mutex());
+        ADDITIONAL_COMMANDS.clear();
+        ADDITIONAL_JAVASCRIPT_COMMANDS.clear();
+        ADDITIONAL_ASYNC_JAVASCRIPT_COMMANDS.clear();
+        ADDITIONAL_MACROS.clear();
+        ADDITIONAL_KEYMAPS.clear();
+    }
 
     deserialize_file(changed_config_names, default_file_path);
 
@@ -1418,8 +1534,9 @@ std::vector<Config>* ConfigManager::get_configs_ptr() {
 bool ConfigManager::deserialize_config(std::string config_name, std::wstring config_value) {
 
     std::wstringstream config_value_stream(config_value);
+    std::unique_lock<std::shared_mutex> write_lock(get_config_rw_mutex());
     Config* conf = get_mut_config_with_name(utf8_decode(config_name));
-    if (conf == nullptr) {
+    if (conf == nullptr || conf->deserialize == nullptr) {
         return false;
     }
     bool changed = false;
@@ -1459,6 +1576,10 @@ QVariant ConfigModel::data(const QModelIndex& index, int role) const {
             return QVariant::fromValue(QString::fromStdWString(config_name));
         }
         if (col == 2) {
+            std::shared_lock<std::shared_mutex> read_lock(get_config_rw_mutex());
+            if (!conf->value) {
+                return QVariant::fromValue(QString(""));
+            }
             //std::wstringstream config_serialized;
             //conf->serialize(conf->value, config_serialized);
             //QVariant::fromValue(QString::fromStdWString(config_serialized.str()));
@@ -1514,19 +1635,23 @@ QVariant ConfigModel::data(const QModelIndex& index, int role) const {
 
 void Config::save_value_into_default() {
     default_value_string = L"";
+    if (!value || !serialize) {
+        return;
+    }
     std::wstringstream default_value_string_stream(default_value_string);
     serialize(value, default_value_string_stream);
     default_value_string = default_value_string_stream.str();
 }
 
 void Config::load_default() {
-    if (default_value_string.size() > 0) {
+    if (default_value_string.size() > 0 && value && deserialize) {
         std::wstringstream default_value_string_stream(default_value_string);
         deserialize(default_value_string_stream, value, nullptr);
     }
 }
 
 void ConfigManager::restore_defaults_in_memory() {
+    std::unique_lock<std::shared_mutex> write_lock(get_config_rw_mutex());
     for (auto& config : configs) {
         config.load_default();
     }
@@ -1558,6 +1683,9 @@ QRect UIRect::to_window(int window_width, int window_height) {
 }
 
 std::wstring Config::get_current_string(){
+    if (!value || !serialize) {
+        return L"";
+    }
     std::wstringstream value_string;
     serialize(value, value_string);
     return value_string.str();
@@ -1569,6 +1697,7 @@ bool Config::has_changed_from_default(){
 
 std::vector<std::wstring> ConfigManager::get_auto_config_names() {
     std::vector<std::wstring> res;
+    std::shared_lock<std::shared_mutex> lock(get_config_rw_mutex());
 
     for (auto& c : configs) {
         if (c.is_auto) {
@@ -1579,6 +1708,9 @@ std::vector<std::wstring> ConfigManager::get_auto_config_names() {
 }
 
 bool Config::is_empty_string() {
+    if (value == nullptr) {
+        return false;
+    }
     if ((config_type == ConfigType::String) || (config_type == ConfigType::Macro) || (config_type == ConfigType::FilePath) || (config_type == ConfigType::FolderPath)) {
         if (((std::wstring*)value)->size() == 0) {
             return true;

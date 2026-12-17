@@ -233,9 +233,12 @@ float dampen_velocity(float v, float dt);
 
 template<typename T>
 T compute_average(std::vector<T> items) {
+    if (items.empty()) {
+        return T{};
+    }
 
     T acc = items[0];
-    for (int i = 1; i < items.size(); i++) {
+    for (size_t i = 1; i < items.size(); i++) {
         acc += items[i];
     }
     return acc / items.size();
@@ -420,7 +423,7 @@ void merge_selected_character_rects(const std::deque<R>& selected_character_rect
     }
 
     // avoid overlapping rects
-    for (size_t i = 0; i < resulting_rects.size() - 1; i++) {
+    for (size_t i = 0; i + 1 < resulting_rects.size(); i++) {
         // we don't need to do this across columns of document
         float height = std::abs(resulting_rects[i].y1 - resulting_rects[i].y0);
         if (std::abs(resulting_rects[i + 1].y0 - resulting_rects[i].y0) < (0.5 * height)) {

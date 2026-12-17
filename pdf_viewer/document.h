@@ -110,6 +110,8 @@ private:
 
     // automatically generated table of contents entries
     std::vector<TocNode*> created_top_level_toc_nodes;
+    std::vector<TocNode*> pending_created_top_level_toc_nodes;
+    bool has_pending_created_toc = false;
     // flattened table of contents entries when we don't want to (or can't)
     // show a tree view (e.g. due to performance reasons on PC and lack of availablity on mobile)
     std::vector<std::wstring> flat_toc_names;
@@ -125,6 +127,10 @@ private:
 
     std::wstring super_fast_search_index;
     std::vector<int> super_fast_page_begin_indices;
+    std::wstring pending_super_fast_search_index;
+    std::vector<int> pending_super_fast_page_begin_indices;
+    bool has_pending_super_fast_index = false;
+    std::atomic<bool> has_pending_index_results{false};
 
     QJsonObject extras;
 
@@ -139,6 +145,7 @@ private:
     std::vector<std::pair<int, fz_stext_page*>> cached_stext_pages;
     std::vector<std::pair<int, fz_pixmap*>> cached_small_pixmaps;
     std::map<int, std::optional<std::string>> cached_fastread_highlights;
+    std::unordered_map<int, std::vector<PagelessDocumentRect>> cached_highlighted_character_masks;
     PdfLink merge_links(const std::vector<PdfLink>& links_to_merge);
 
     fz_context* context = nullptr;
@@ -170,6 +177,11 @@ private:
     std::map<std::wstring, std::vector<IndexedData>> equation_indices;
 
     std::mutex document_indexing_mutex;
+    mutable std::mutex paper_name_mutex;
+    std::mutex pending_highlight_rects_mutex;
+    std::vector<std::pair<std::string, std::vector<AbsoluteRect>>> pending_highlight_rects;
+    std::atomic<bool> has_pending_highlight_rects{false};
+    bool pending_highlights_complete = false;
     std::optional<std::thread> document_indexing_thread = {};
     std::optional<std::thread> page_dimensions_loading_thread = {};
     std::optional<std::thread> drawing_load_thread = {};
@@ -179,6 +191,10 @@ private:
     std::atomic<bool> are_highlights_loaded{false};
     bool should_render_annotations = true;
     bool should_reload_annotations = false;
+    void apply_pending_highlight_rects();
+    void apply_pending_index_results();
+    int get_page_from_character_offset_unlocked(int offset) const;
+    void convert_toc_tree_impl(fz_outline* root, std::vector<TocNode*>& output, const std::vector<int>& accum_chapter_pages);
 
     struct HighlightYEntry {
         float min_y;

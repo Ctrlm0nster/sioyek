@@ -156,7 +156,7 @@ struct InputParseTreeNode {
 
     std::vector<InputParseTreeNode*> children;
     //char command;
-    int command;
+    int command = 0;
     //std::vector<std::string> name;
     std::vector<std::string> name_;
     std::optional<std::function<std::unique_ptr<Command>(MainWidget*)>> generator = {};
@@ -171,7 +171,7 @@ struct InputParseTreeNode {
 
     // todo: use a pointer to reduce allocation
     std::wstring defining_file_path;
-    int defining_file_line;
+    int defining_file_line = 0;
 
     bool is_same(const InputParseTreeNode* other);
     bool matches(int key, bool shift, bool ctrl, bool cmd, bool alt);

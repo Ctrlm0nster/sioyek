@@ -8,6 +8,7 @@
 #include <unordered_map>
 #include <variant>
 #include <iomanip>
+#include <cctype>
 
 #include <QDebug>
 #include <qfile.h>
@@ -26,6 +27,9 @@ extern int DATABASE_VERSION;
 
 std::wstring esc(const std::wstring& inp) {
     char* data = sqlite3_mprintf("%q", utf8_encode(inp).c_str());
+    if (!data) {
+        return L"";
+    }
     std::wstring escaped_string = utf8_decode(data);
     sqlite3_free(data);
     return escaped_string;
@@ -500,11 +504,43 @@ static int link_select_callback(void* res_vector, int argc, char** argv, char** 
 
 bool handle_error(const QString& func_name, int error_code, char* error_message) {
     if (error_code != SQLITE_OK) {
-        qDebug() << "SQL Error in " << func_name << " : " << error_message << "\n";
+        qDebug() << "SQL Error in " << func_name << " : " << safe_cstr(error_message) << "\n";
         sqlite3_free(error_message);
         return false;
     }
     return true;
+}
+
+static int journal_mode_callback(void* out_mode, int argc, char** argv, char** col_name) {
+    if (argc > 0 && argv[0] && out_mode) {
+        *static_cast<std::string*>(out_mode) = argv[0];
+    }
+    return 0;
+}
+
+static void configure_db_pragmas(sqlite3* db) {
+    if (!db) return;
+
+    sqlite3_busy_timeout(db, 5000);
+
+    std::string journal_mode;
+    char* error_message = nullptr;
+    int rc = sqlite3_exec(db, "PRAGMA journal_mode=WAL;", journal_mode_callback, &journal_mode, &error_message);
+    if (error_message) {
+        if (rc != SQLITE_OK) {
+            qDebug() << "SQL Error in configure_db_pragmas (journal_mode) : " << error_message << "\n";
+        }
+        sqlite3_free(error_message);
+        error_message = nullptr;
+    }
+
+    for (char& ch : journal_mode) {
+        ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+    }
+    if (rc == SQLITE_OK && journal_mode == "wal") {
+        rc = sqlite3_exec(db, "PRAGMA synchronous=NORMAL;", null_callback, nullptr, &error_message);
+        handle_error("configure_db_pragmas (synchronous)", rc, error_message);
+    }
 }
 
 DatabaseManager::~DatabaseManager() {
@@ -528,7 +564,7 @@ bool DatabaseManager::open(const std::wstring& local_db_file_path, const std::ws
     int local_rc = sqlite3_open(local_database_file_path_utf8.c_str(), &local_db);
 
     if (local_rc) {
-        std::cerr << "could not create local database" << sqlite3_errmsg(local_db) << std::endl;
+        std::cerr << "could not create local database" << (local_db ? sqlite3_errmsg(local_db) : "") << std::endl;
         close();
         return false;
     }
@@ -538,7 +574,7 @@ bool DatabaseManager::open(const std::wstring& local_db_file_path, const std::ws
         int global_rc = sqlite3_open(global_database_file_path_utf8.c_str(), &global_db);
 
         if (global_rc) {
-            std::cerr << "could not create global database" << sqlite3_errmsg(global_db) << std::endl;
+            std::cerr << "could not create global database" << (global_db ? sqlite3_errmsg(global_db) : "") << std::endl;
             close();
             return false;
         }
@@ -547,11 +583,17 @@ bool DatabaseManager::open(const std::wstring& local_db_file_path, const std::ws
         global_db = local_db;
     }
 
+    configure_db_pragmas(local_db);
+    if (global_db && global_db != local_db) {
+        configure_db_pragmas(global_db);
+    }
+
     return true;
 }
 
 bool DatabaseManager::create_opened_books_table() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db) return false;
 
     const char* create_opened_books_sql = "CREATE TABLE IF NOT EXISTS opened_books ("\
         "id INTEGER PRIMARY KEY AUTOINCREMENT,"\
@@ -569,6 +611,7 @@ bool DatabaseManager::create_opened_books_table() {
 
 bool DatabaseManager::create_marks_table() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db) return false;
     const char* create_marks_sql = "CREATE TABLE IF NOT EXISTS marks ("\
         "id INTEGER PRIMARY KEY AUTOINCREMENT," \
         "document_path TEXT,"\
@@ -591,6 +634,7 @@ bool DatabaseManager::create_marks_table() {
 
 bool DatabaseManager::create_bookmarks_table() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db) return false;
     const char* create_bookmarks_sql = "CREATE TABLE IF NOT EXISTS bookmarks ("\
         "id INTEGER PRIMARY KEY AUTOINCREMENT," \
         "document_path TEXT,"\
@@ -607,7 +651,8 @@ bool DatabaseManager::create_bookmarks_table() {
         "begin_y real DEFAULT -1,"\
         "end_x real DEFAULT -1,"\
         "end_y real DEFAULT -1,"\
-        "offset_y real);";
+        "offset_y real);"\
+        "CREATE INDEX IF NOT EXISTS idx_bookmarks_document_path ON bookmarks(document_path);";
 
     char* error_message = nullptr;
     int error_code = sqlite3_exec(global_db, create_bookmarks_sql, null_callback, 0, &error_message);
@@ -619,6 +664,7 @@ bool DatabaseManager::create_bookmarks_table() {
 
 bool DatabaseManager::create_highlights_table() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db) return false;
     const char* create_highlights_sql = "CREATE TABLE IF NOT EXISTS highlights ("\
         "id INTEGER PRIMARY KEY AUTOINCREMENT," \
         "document_path TEXT,"\
@@ -631,7 +677,8 @@ bool DatabaseManager::create_highlights_table() {
         "begin_x real,"\
         "begin_y real,"\
         "end_x real,"\
-        "end_y real);";
+        "end_y real);"\
+        "CREATE INDEX IF NOT EXISTS idx_highlights_document_path ON highlights(document_path);";
 
     char* error_message = nullptr;
     int error_code = sqlite3_exec(global_db, create_highlights_sql, null_callback, 0, &error_message);
@@ -643,11 +690,13 @@ bool DatabaseManager::create_highlights_table() {
 
 bool DatabaseManager::create_document_hash_table() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!local_db) return false;
     const char* create_document_hash_sql = "CREATE TABLE IF NOT EXISTS document_hash ("\
         "id INTEGER PRIMARY KEY AUTOINCREMENT," \
         "path TEXT,"\
         "hash TEXT,"\
-        "UNIQUE(path, hash));";
+        "UNIQUE(path, hash));"\
+        "CREATE INDEX IF NOT EXISTS idx_document_hash_hash ON document_hash(hash);";
 
     char* error_message = nullptr;
     int error_code = sqlite3_exec(local_db, create_document_hash_sql, null_callback, 0, &error_message);
@@ -659,6 +708,7 @@ bool DatabaseManager::create_document_hash_table() {
 
 bool DatabaseManager::create_links_table() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db) return false;
     const char* create_marks_sql = "CREATE TABLE IF NOT EXISTS links ("\
         "id INTEGER PRIMARY KEY AUTOINCREMENT," \
         "creation_time timestamp,"\
@@ -670,7 +720,8 @@ bool DatabaseManager::create_links_table() {
         "src_offset_x REAL,"\
         "dst_offset_x REAL,"\
         "dst_offset_y REAL,"\
-        "dst_zoom_level REAL);";
+        "dst_zoom_level REAL);"\
+        "CREATE INDEX IF NOT EXISTS idx_links_src_document ON links(src_document);";
 
     char* error_message = nullptr;
     int error_code = sqlite3_exec(global_db, create_marks_sql, null_callback, 0, &error_message);
@@ -1826,6 +1877,7 @@ void DatabaseManager::ensure_database_compatibility(const std::wstring& local_db
 
 int DatabaseManager::get_version() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db) return -1;
     char* error_message = nullptr;
 
     int version = -1;
@@ -1836,6 +1888,7 @@ int DatabaseManager::get_version() {
 
 int DatabaseManager::set_version() {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db) return 0;
     char* error_message = nullptr;
 
     std::string query = QString("PRAGMA user_version = %1;").arg(DATABASE_VERSION).toStdString();
@@ -1853,7 +1906,7 @@ void DatabaseManager::ensure_schema_compatibility() {
     assert(migrations.size() == DATABASE_VERSION);
 
     if (database_file_version != DATABASE_VERSION) {
-        if (database_file_version >= migrations.size()) {
+        if (database_file_version < 0 || static_cast<size_t>(database_file_version) >= migrations.size()) {
             qDebug() << "Error: Invalid database version";
             return;
         }
@@ -1869,9 +1922,29 @@ void DatabaseManager::ensure_schema_compatibility() {
 
 bool DatabaseManager::run_schema_query(const char* query) {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db || !query) return false;
     char* error_message = nullptr;
     int error_code = sqlite3_exec(global_db, query, null_callback, 0, &error_message);
     return handle_error("run_schema_query", error_code, error_message);
+}
+
+bool DatabaseManager::get_pragma_value(const char* pragma_name, std::string& out_value, bool use_local) {
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    out_value.clear();
+    sqlite3* db = use_local ? local_db : global_db;
+    if (!db || !pragma_name || pragma_name[0] == '\0') {
+        return false;
+    }
+    for (const char* p = pragma_name; *p != '\0'; ++p) {
+        unsigned char uch = static_cast<unsigned char>(*p);
+        if (!(std::isalnum(uch) || *p == '_')) {
+            return false;
+        }
+    }
+    std::string sql = std::string("PRAGMA ") + pragma_name + ";";
+    char* error_message = nullptr;
+    int rc = sqlite3_exec(db, sql.c_str(), journal_mode_callback, &out_value, &error_message);
+    return handle_error("get_pragma_value", rc, error_message);
 }
 
 bool DatabaseManager::migrate_version_1_to_2() {

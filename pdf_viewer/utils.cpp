@@ -1,5 +1,7 @@
 #include <cmath>
 #include <cassert>
+#include <cctype>
+#include <cwctype>
 #include "utils.h"
 #include <optional>
 #include <functional>
@@ -7,6 +9,8 @@
 #include <sstream>
 #include <algorithm>
 #include <string>
+#include <string_view>
+#include <type_traits>
 #include <qclipboard.h>
 #include <qguiapplication.h>
 #include <qprocess.h>
@@ -67,16 +71,36 @@ extern QString global_font_family;
 
 
 
+namespace {
+
+inline wchar_t fast_towlower(wchar_t c) {
+    if (c >= L'A' && c <= L'Z') {
+        return c + (L'a' - L'A');
+    }
+    const auto uc = static_cast<std::make_unsigned_t<wchar_t>>(c);
+    if (uc < 128 || uc > 0x10FFFF) {
+        return c;
+    }
+    return static_cast<wchar_t>(std::towlower(static_cast<wint_t>(c)));
+}
+
+template<typename CharT>
+inline bool is_ascii_digit(CharT c) {
+    return c >= CharT('0') && c <= CharT('9');
+}
+
+template<typename CharT>
+inline bool is_ascii_alpha(CharT c) {
+    return (c >= CharT('a') && c <= CharT('z')) || (c >= CharT('A') && c <= CharT('Z'));
+}
+
+} // namespace
+
 std::wstring to_lower(const std::wstring& inp) {
     std::wstring res;
     res.reserve(inp.size());
     for (wchar_t c : inp) {
-        if (c >= L'A' && c <= L'Z') {
-            res.push_back(c + (L'a' - L'A'));
-        }
-        else {
-            res.push_back(static_cast<wchar_t>(std::towlower(static_cast<wint_t>(c))));
-        }
+        res.push_back(fast_towlower(c));
     }
     return res;
 }
@@ -158,7 +182,7 @@ QStandardItem* get_item_tree_from_toc_helper(const std::vector<TocNode*>& childr
         QStandardItem* child_item = new QStandardItem(QString::fromStdWString(child->title));
 
         QString page_string;
-        if (child->page < page_labels.size() && page_labels[child->page].size() > 0) {
+        if (child->page >= 0 && static_cast<size_t>(child->page) < page_labels.size() && page_labels[child->page].size() > 0) {
             page_string = QString::fromStdWString(page_labels[child->page]);
         }
         else {
@@ -191,8 +215,29 @@ int mod(int a, int b)
 }
 
 ParsedUri parse_uri(fz_context* mupdf_context, fz_document* document, std::string uri) {
-    fz_link_dest dest = fz_resolve_link_dest(mupdf_context, document, uri.c_str());
-    int target_page = fz_page_number_from_location(mupdf_context, document, dest.loc) + 1;
+    if (!mupdf_context || !document) {
+        return { 0, 0.0f, 0.0f };
+    }
+
+    fz_link_dest dest{};
+    int target_page = 0;
+    bool ok = true;
+
+    fz_var(dest);
+    fz_var(target_page);
+    fz_var(ok);
+
+    fz_try(mupdf_context) {
+        dest = fz_resolve_link_dest(mupdf_context, document, uri.c_str());
+        target_page = fz_page_number_from_location(mupdf_context, document, dest.loc) + 1;
+    }
+    fz_catch(mupdf_context) {
+        ok = false;
+    }
+
+    if (!ok) {
+        return { 0, 0.0f, 0.0f };
+    }
 
     if (std::isnan(dest.x)) {
         dest.x = 0;
@@ -288,14 +333,14 @@ int get_f_key(std::wstring name) {
         return 0;
     }
     name = name.substr(1, name.size() - 1);
-    if (!isdigit(name[0])) {
+    if (!is_ascii_digit(name[0])) {
         return 0;
     }
 
-    int num;
+    int num = 0;
     std::wstringstream ss(name);
     ss >> num;
-    return  num;
+    return num;
 }
 
 void show_error_message(const std::wstring& error_message) {
@@ -317,6 +362,9 @@ std::string utf8_encode(const std::wstring& decoded_str) {
 }
 
 bool is_rtl(int c) {
+    if (c < 0x05BE) {
+        return false;
+    }
     if (
         (c == 0x05BE) || (c == 0x05C0) || (c == 0x05C3) || (c == 0x05C6) ||
         ((c >= 0x05D0) && (c <= 0x05F4)) ||
@@ -351,16 +399,12 @@ bool is_rtl(int c) {
 }
 
 std::wstring reverse_wstring(const std::wstring& inp) {
-    std::wstring res;
-    for (int i = inp.size() - 1; i >= 0; i--) {
-        res.push_back(inp[i]);
-    }
-    return res;
+    return std::wstring(inp.rbegin(), inp.rend());
 }
 
 bool parse_search_command(const std::wstring& search_command, int* out_begin, int* out_end, std::wstring* search_text) {
     std::wstringstream ss(search_command);
-    if (search_command[0] == '<') {
+    if (!search_command.empty() && search_command[0] == '<') {
         wchar_t dummy;
         ss >> dummy;
         ss >> *out_begin;
@@ -394,42 +438,89 @@ bool is_text_rtl(const std::wstring& text) {
 }
 
 bool is_stext_line_rtl(fz_stext_line* line) {
-
-    float rtl_count = 0.0f;
-    float total_count = 0.0f;
+    if (!line) {
+        return false;
+    }
+    size_t rtl_count = 0;
+    size_t total_count = 0;
     LL_ITER(ch, line->first_char) {
         if (is_rtl(ch->c)) {
-            rtl_count += 1.0f;
+            rtl_count++;
         }
-        total_count += 1.0f;
+        total_count++;
     }
-    return ((rtl_count / total_count) > 0.5f);
+    return rtl_count * 2 > total_count;
 }
 bool is_stext_page_rtl(fz_stext_page* stext_page) {
-
-    float rtl_count = 0.0f;
-    float total_count = 0.0f;
+    if (!stext_page) {
+        return false;
+    }
+    size_t rtl_count = 0;
+    size_t total_count = 0;
 
     LL_ITER(block, stext_page->first_block) {
         if (block->type == FZ_STEXT_BLOCK_TEXT) {
             LL_ITER(line, block->u.t.first_line) {
                 LL_ITER(ch, line->first_char) {
                     if (is_rtl(ch->c)) {
-                        rtl_count += 1.0f;
+                        rtl_count++;
                     }
-                    total_count += 1.0f;
+                    total_count++;
                 }
             }
         }
     }
-    return ((rtl_count / total_count) > 0.5f);
+    return rtl_count * 2 > total_count;
 }
 
+namespace {
+
+bool reorder_stext_line_into(fz_stext_line* line, std::vector<fz_stext_char*>& reordered_chars) {
+    reordered_chars.clear();
+    if (!line || !line->first_char) {
+        return false;
+    }
+
+    size_t rtl_count = 0;
+    size_t total_count = 0;
+    if (reordered_chars.capacity() < 64) {
+        reordered_chars.reserve(64);
+    }
+
+    LL_ITER(ch, line->first_char) {
+        if (is_rtl(ch->c)) {
+            rtl_count++;
+        }
+        total_count++;
+        reordered_chars.push_back(ch);
+    }
+
+    const bool rtl = (rtl_count * 2 > total_count);
+    if (rtl) {
+        auto rtl_cmp = [](const fz_stext_char* lhs, const fz_stext_char* rhs) {
+            return lhs->quad.lr.x > rhs->quad.lr.x;
+        };
+        if (!std::is_sorted(reordered_chars.begin(), reordered_chars.end(), rtl_cmp)) {
+            std::stable_sort(reordered_chars.begin(), reordered_chars.end(), rtl_cmp);
+        }
+    }
+    else {
+        auto ltr_cmp = [](const fz_stext_char* lhs, const fz_stext_char* rhs) {
+            return (lhs->quad.ll.x < rhs->quad.ll.x) ||
+                   (lhs->quad.ll.x == rhs->quad.ll.x && lhs->quad.lr.x < rhs->quad.lr.x);
+        };
+        if (!std::is_sorted(reordered_chars.begin(), reordered_chars.end(), ltr_cmp)) {
+            std::stable_sort(reordered_chars.begin(), reordered_chars.end(), ltr_cmp);
+        }
+    }
+    return rtl;
+}
+
+} // namespace
+
 std::vector<fz_stext_char*> reorder_mixed_stext_line(fz_stext_line* line) {
-
-
-    bool rtl = is_stext_line_rtl(line);
-    std::vector<fz_stext_char*> chars = reorder_stext_line(line);
+    std::vector<fz_stext_char*> chars;
+    bool rtl = reorder_stext_line_into(line, chars);
     auto should_be_reversed = [&](int c) {
         if (rtl) {
             return !is_rtl(c);
@@ -443,7 +534,7 @@ std::vector<fz_stext_char*> reorder_mixed_stext_line(fz_stext_line* line) {
 
     std::optional<int> range_begin = {};
 
-    for (int i = 0; i < chars.size(); i++) {
+    for (int i = 0; i < static_cast<int>(chars.size()); i++) {
         if (chars[i]->c <= 64) continue;
 
         if (should_be_reversed(chars[i]->c)) {
@@ -457,7 +548,7 @@ std::vector<fz_stext_char*> reorder_mixed_stext_line(fz_stext_line* line) {
         }
     }
     if (range_begin.has_value()) {
-        ltr_spans.push_back(std::make_pair(range_begin.value(), chars.size() - 1));
+        ltr_spans.push_back(std::make_pair(range_begin.value(), static_cast<int>(chars.size()) - 1));
     }
 
     for (auto [begin, end] : ltr_spans) {
@@ -467,32 +558,19 @@ std::vector<fz_stext_char*> reorder_mixed_stext_line(fz_stext_line* line) {
 }
 
 std::vector<fz_stext_char*> reorder_stext_line(fz_stext_line* line) {
-
     std::vector<fz_stext_char*> reordered_chars;
-
-    bool rtl = is_stext_line_rtl(line);
-
-    LL_ITER(ch, line->first_char) {
-        reordered_chars.push_back(ch);
-    }
-
-    if (rtl) {
-        std::stable_sort(reordered_chars.begin(), reordered_chars.end(), [](fz_stext_char* lhs, fz_stext_char* rhs) {
-            return lhs->quad.lr.x > rhs->quad.lr.x;
-            });
-    }
-    else {
-        std::stable_sort(reordered_chars.begin(), reordered_chars.end(), [](fz_stext_char* lhs, fz_stext_char* rhs) {
-            return std::tie(lhs->quad.ll.x, lhs->quad.lr.x) < std::tie(rhs->quad.ll.x, rhs->quad.lr.x);
-            });
-    }
+    reorder_stext_line_into(line, reordered_chars);
     return reordered_chars;
 }
 
 void get_flat_chars_from_block(fz_stext_block* block, std::vector<fz_stext_char*>& flat_chars, bool dehyphenate) {
+    if (!block) {
+        return;
+    }
     if (block->type == FZ_STEXT_BLOCK_TEXT) {
+        std::vector<fz_stext_char*> reordered_chars;
         LL_ITER(line, block->u.t.first_line) {
-            std::vector<fz_stext_char*> reordered_chars = reorder_stext_line(line);
+            reorder_stext_line_into(line, reordered_chars);
             for (auto ch : reordered_chars) {
                 if (ch->c == 65533) {
                     // unicode replacement character https://www.fileformat.info/info/unicode/char/fffd/index.htm
@@ -512,15 +590,13 @@ void get_flat_chars_from_block(fz_stext_block* block, std::vector<fz_stext_char*
 }
 
 bool is_index_reverse_reference_number(const std::vector<fz_stext_char*>& flat_chars, int index, int* range_begin, int* range_end) {
-
+    if (index < 0 || static_cast<size_t>(index) >= flat_chars.size()) return false;
     if (flat_chars[index]->next != nullptr) return false;
-    if (flat_chars[index]->c > 128) return false;
-    if (!std::isdigit(flat_chars[index]->c)) return false;
+    if (!is_ascii_digit(flat_chars[index]->c)) return false;
 
     std::vector<int> chars_between_last_dot_and_index;
 
     int current_index = index-1;
-    bool reached_dot = false;
 
     while (current_index >= 0) {
         if ((flat_chars[current_index]->c == '.') || (flat_chars[current_index]->next == nullptr)) {
@@ -532,7 +608,8 @@ bool is_index_reverse_reference_number(const std::vector<fz_stext_char*>& flat_c
     int n_chars = chars_between_last_dot_and_index.size();
     if (n_chars > 0 && n_chars < 20) {
         for (int i = 0; i < n_chars; i++) {
-            if ((chars_between_last_dot_and_index[i] > 0) && (chars_between_last_dot_and_index[i] < 128) && std::isalpha(chars_between_last_dot_and_index[i])) {
+            int c = chars_between_last_dot_and_index[i];
+            if ((c > 0) && (c < 128) && std::isalpha(static_cast<unsigned char>(c))) {
                 return false;
             }
         }
@@ -548,10 +625,14 @@ bool is_index_reverse_reference_number(const std::vector<fz_stext_char*>& flat_c
 
 
 void get_flat_chars_from_stext_page_for_bib_detection(fz_stext_page* stext_page, std::vector<DocumentCharacter>& flat_chars) {
+    if (!stext_page) {
+        return;
+    }
+    std::vector<fz_stext_char*> current_line_chars;
     LL_ITER(block, stext_page->first_block) {
         if (block->type == FZ_STEXT_BLOCK_TEXT) {
             LL_ITER(line, block->u.t.first_line) {
-                std::vector<fz_stext_char*> current_line_chars;
+                current_line_chars.clear();
                 std::optional<DocumentCharacter> phantom_space = {};
 
                 LL_ITER(chr, line->first_char) {
@@ -571,7 +652,7 @@ void get_flat_chars_from_stext_page_for_bib_detection(fz_stext_page* stext_page,
                 //    }
                 //}
                 if (current_line_chars.size() > 0) { // remove inverse references from end of lines
-                    if (current_line_chars.back()->c <= 128 && (std::isdigit(current_line_chars.back()->c))) {
+                    if (is_ascii_digit(current_line_chars.back()->c)) {
                         while (current_line_chars.size() > 0 && current_line_chars.back()->c != '.') {
                             current_line_chars.pop_back();
                         }
@@ -643,6 +724,9 @@ void get_flat_chars_from_stext_page_for_bib_detection(fz_stext_page* stext_page,
 }
 
 void get_flat_chars_from_stext_page(fz_stext_page* stext_page, std::vector<fz_stext_char*>& flat_chars, bool dehyphenate) {
+    if (!stext_page) {
+        return;
+    }
 
     LL_ITER(block, stext_page->first_block) {
         get_flat_chars_from_block(block, flat_chars, dehyphenate);
@@ -737,7 +821,6 @@ void get_flat_words_from_flat_chars(const std::vector<fz_stext_char*>& flat_char
 
     if (flat_chars.size() == 0) return;
 
-    std::vector<std::wstring> res;
     std::vector<fz_stext_char*> pending_word;
     pending_word.push_back(flat_chars[0]);
 
@@ -746,10 +829,11 @@ void get_flat_words_from_flat_chars(const std::vector<fz_stext_char*>& flat_char
             flat_word_rects.push_back(create_word_rect(pending_word));
             if (out_char_rects != nullptr) {
                 std::vector<PagelessDocumentRect> chars;
+                chars.reserve(pending_word.size());
                 for (auto c : pending_word) {
                     chars.push_back(fz_rect_from_quad(c->quad));
                 }
-                out_char_rects->push_back(chars);
+                out_char_rects->push_back(std::move(chars));
             }
             if (is_start_of_new_line(flat_chars[i - 1], flat_chars[i])) {
                 fz_rect new_rect = fz_rect_from_quad(flat_chars[i - 1]->quad);
@@ -772,10 +856,11 @@ void get_flat_words_from_flat_chars(const std::vector<fz_stext_char*>& flat_char
         flat_word_rects.push_back(create_word_rect(pending_word));
         if (out_char_rects != nullptr) {
             std::vector<PagelessDocumentRect> chars;
+            chars.reserve(pending_word.size());
             for (auto c : pending_word) {
                 chars.push_back(fz_rect_from_quad(c->quad));
             }
-            out_char_rects->push_back(chars);
+            out_char_rects->push_back(std::move(chars));
         }
     }
 }
@@ -791,6 +876,7 @@ void get_word_rect_list_from_flat_chars(const std::vector<fz_stext_char*>& flat_
 
     auto get_rects = [&]() {
         std::vector<PagelessDocumentRect> res;
+        res.reserve(pending_word.size());
         for (auto chr : pending_word) {
             res.push_back(fz_rect_from_quad(chr->quad));
         }
@@ -799,6 +885,7 @@ void get_word_rect_list_from_flat_chars(const std::vector<fz_stext_char*>& flat_
 
     auto get_word = [&]() {
         std::wstring res;
+        res.reserve(pending_word.size());
         for (auto chr : pending_word) {
             res.push_back(chr->c);
         }
@@ -968,6 +1055,9 @@ bool is_separator(fz_stext_char* last_char, fz_stext_char* current_char) {
 
 
 std::wstring get_string_from_stext_block(fz_stext_block* block, bool handle_rtl) {
+    if (!block) {
+        return L"";
+    }
     if (block->type == FZ_STEXT_BLOCK_TEXT) {
         std::wstring res;
         LL_ITER(line, block->u.t.first_line) {
@@ -988,6 +1078,9 @@ std::wstring get_string_from_stext_block(fz_stext_block* block, bool handle_rtl)
     }
 }
 std::wstring get_string_from_stext_line(fz_stext_line* line, bool handle_rtl) {
+    if (!line) {
+        return L"";
+    }
 
     if (!handle_rtl) {
         std::wstring res;
@@ -1071,36 +1164,30 @@ fz_rect bound_rects(const std::vector<fz_rect>& rects) {
 }
 
 
-int next_path_separator_position(const std::wstring& path) {
-    wchar_t sep1 = '/';
-    wchar_t sep2 = '\\';
-    int index1 = path.find(sep1);
-    int index2 = path.find(sep2);
-    if (index2 == -1) {
+size_t next_path_separator_position(std::wstring_view path) {
+    const size_t index1 = path.find(L'/');
+    const size_t index2 = path.find(L'\\');
+    if (index2 == std::wstring_view::npos) {
         return index1;
     }
 
-    if (index1 == -1) {
+    if (index1 == std::wstring_view::npos) {
         return index2;
     }
     return std::min(index1, index2);
 }
 
 void split_path(std::wstring path, std::vector<std::wstring>& res) {
-
-    size_t loc = -1;
-    // overflows
-    while ((loc = next_path_separator_position(path)) != (size_t)-1) {
-
-        int skiplen = loc + 1;
+    std::wstring_view sv(path);
+    size_t loc = std::wstring_view::npos;
+    while ((loc = next_path_separator_position(sv)) != std::wstring_view::npos) {
         if (loc != 0) {
-            std::wstring part = path.substr(0, loc);
-            res.push_back(part);
+            res.emplace_back(sv.substr(0, loc));
         }
-        path = path.substr(skiplen, path.size() - skiplen);
+        sv.remove_prefix(loc + 1);
     }
-    if (path.size() > 0) {
-        res.push_back(path);
+    if (!sv.empty()) {
+        res.emplace_back(sv);
     }
 }
 
@@ -1113,34 +1200,35 @@ std::vector<std::wstring> split_whitespace(std::wstring const& input) {
 }
 
 void split_key_string(std::wstring haystack, const std::wstring& needle, std::vector<std::wstring>& res) {
-    //todo: we can significantly reduce string allocations in this function if it turns out to be a
-    //performance bottleneck.
-
     if (haystack == needle) {
         res.push_back(L"-");
         return;
     }
-
-    size_t loc = -1;
-    size_t needle_size = needle.size();
-    while ((loc = haystack.find(needle)) != (size_t)-1) {
-
-
-        int skiplen = loc + needle_size;
-        if (loc != 0) {
-            std::wstring part = haystack.substr(0, loc);
-            res.push_back(part);
+    if (needle.empty()) {
+        if (!haystack.empty()) {
+            res.push_back(std::move(haystack));
         }
-        if ((haystack.size() >= static_cast<size_t>(skiplen) + needle.size()) && (haystack.substr(skiplen, needle.size()) == needle)) {
+        return;
+    }
+
+    std::wstring_view sv(haystack);
+    size_t loc = std::wstring_view::npos;
+    const size_t needle_size = needle.size();
+    while ((loc = sv.find(needle)) != std::wstring_view::npos) {
+        const size_t skiplen = loc + needle_size;
+        if (loc != 0) {
+            res.emplace_back(sv.substr(0, loc));
+        }
+        if ((sv.size() >= skiplen + needle_size) && (sv.substr(skiplen, needle_size) == needle)) {
             // if needle is repeated, one of them is added as a token for example
             // <C-->
             // means [C, -]
             res.push_back(needle);
         }
-        haystack = haystack.substr(skiplen, haystack.size() - skiplen);
+        sv.remove_prefix(skiplen);
     }
-    if (haystack.size() > 0) {
-        res.push_back(haystack);
+    if (!sv.empty()) {
+        res.emplace_back(sv);
     }
 }
 
@@ -1291,28 +1379,29 @@ std::vector<std::wstring> find_all_regex_matches(std::wstring haystack,
     try {
         std::wregex regex(regex_string);
         std::wsmatch match;
-        int skipped_length = 0;
+        auto search_start = haystack.cbegin();
+        const auto search_end = haystack.cend();
+        auto flags = std::regex_constants::match_default;
 
-        while (std::regex_search(haystack, match, regex)) {
+        while (std::regex_search(search_start, search_end, match, regex, flags)) {
             for (size_t i = 0; i < match.size(); i++) {
                 if (match[i].matched) {
                     res.push_back(match[i].str());
                     if (match_ranges) {
-                        int begin_index = match[i].first - haystack.begin();
-                        int match_length = match[i].length();
-                        match_ranges->push_back(std::make_pair(skipped_length + begin_index, skipped_length + begin_index + match_length - 1));
+                        int begin_index = static_cast<int>(match[i].first - haystack.cbegin());
+                        int match_length = static_cast<int>(match[i].length());
+                        match_ranges->push_back(std::make_pair(begin_index, begin_index + match_length - 1));
                     }
                 }
             }
             if (match.length() == 0) {
-                if (match.suffix().length() == 0) break;
-                skipped_length += match.prefix().length() + 1;
-                haystack = match.suffix().str().substr(1);
+                if (match[0].second == search_end) break;
+                search_start = std::next(match[0].second);
             }
             else {
-                skipped_length += match.prefix().length() + match.length();
-                haystack = match.suffix();
+                search_start = match[0].second;
             }
+            flags = std::regex_constants::match_not_bol | std::regex_constants::match_prev_avail;
         }
     } catch (const std::regex_error&) {
     }
@@ -1361,13 +1450,12 @@ bool is_whitespace(int chr) {
 }
 
 std::wstring strip_string(std::wstring& input_string) {
-
-    std::wstring result;
-    int start_index = 0;
-    int end_index = input_string.size() - 1;
-    if (input_string.size() == 0) {
+    if (input_string.empty()) {
         return L"";
     }
+
+    int start_index = 0;
+    int end_index = static_cast<int>(input_string.size()) - 1;
 
     while (is_whitespace(input_string[start_index])) {
         start_index++;
@@ -1619,6 +1707,9 @@ bool largest_contigous_ones(std::vector<int>& arr, int* start_index, int* end_in
 
 std::vector<unsigned int> get_max_width_histogram_from_pixmap(fz_pixmap* pixmap) {
     std::vector<unsigned int> res;
+    if (!pixmap || pixmap->w <= 0 || pixmap->h <= 0 || !pixmap->samples) {
+        return res;
+    }
     res.reserve(pixmap->h);
 
     for (int j = 0; j < pixmap->h; j++) {
@@ -1626,9 +1717,7 @@ std::vector<unsigned int> get_max_width_histogram_from_pixmap(fz_pixmap* pixmap)
         for (int i = 0; i < pixmap->w; i++) {
             unsigned char r, g, b;
             get_pixmap_pixel(pixmap, i, j, &r, &g, &b);
-            float lightness = (static_cast<float>(r) + static_cast<float>(g) + static_cast<float>(b)) / 3.0f;
-
-            if (lightness > 150) {
+            if (static_cast<int>(r) + static_cast<int>(g) + static_cast<int>(b) > 450) {
                 x_value += 1;
             }
         }
@@ -1640,6 +1729,9 @@ std::vector<unsigned int> get_max_width_histogram_from_pixmap(fz_pixmap* pixmap)
 
 template<typename T>
 float average_value(const std::vector<T>& values) {
+    if (values.empty()) {
+        return 0.0f;
+    }
     T sum = 0;
     for (auto x : values) {
         sum += x;
@@ -1649,14 +1741,21 @@ float average_value(const std::vector<T>& values) {
 
 template<typename T>
 float standard_deviation(const std::vector<T>& values, float average_value) {
-    T sum = 0;
-    for (auto x : values) {
-        sum += (x - average_value) * (x - average_value);
+    if (values.empty()) {
+        return 0.0f;
     }
-    return std::sqrt(static_cast<float>(sum) / values.size());
+    double sum = 0.0;
+    for (auto x : values) {
+        const double diff = static_cast<double>(x) - static_cast<double>(average_value);
+        sum += diff * diff;
+    }
+    return static_cast<float>(std::sqrt(sum / values.size()));
 }
 
 void get_line_begins_and_ends_from_histogram(const std::vector<unsigned int>& histogram, std::vector<unsigned int>& res_begins, std::vector<unsigned int>& res) {
+    if (histogram.empty()) {
+        return;
+    }
 
     float mean_width = average_value(histogram);
     float std = standard_deviation(histogram, mean_width);
@@ -1698,9 +1797,10 @@ void get_line_begins_and_ends_from_histogram(const std::vector<unsigned int>& hi
         std::nth_element(line_distances.begin(), line_distances.begin() + line_distances.size() / 2, line_distances.end());
         additional_distance = line_distances[line_distances.size() / 2];
 
+        const unsigned int margin = static_cast<unsigned int>(additional_distance / 5.0f);
         for (size_t i = 0; i < res.size(); i++) {
-            res[i] += static_cast<unsigned int>(additional_distance / 5.0f);
-            res_begins[i] -= static_cast<unsigned int>(additional_distance / 5.0f);
+            res[i] += margin;
+            res_begins[i] = (res_begins[i] > margin) ? (res_begins[i] - margin) : 0;
         }
 
     }
@@ -1752,7 +1852,7 @@ bool is_string_numeric_(const std::wstring& str) {
         return false;
     }
     for (auto ch : str) {
-        if (!std::isdigit(ch)) {
+        if (!is_ascii_digit(ch)) {
             return false;
         }
     }
@@ -2206,13 +2306,17 @@ std::wofstream open_wofstream(const std::wstring& file_name) {
 }
 
 std::wstring truncate_string(const std::wstring& inp, int size) {
-    if (inp.size() <= (size_t)size) {
+    if (size <= 0) {
+        return L"";
+    }
+    const size_t max_size = static_cast<size_t>(size);
+    if (inp.size() <= max_size) {
         return inp;
     }
-    else {
-        return inp.substr(0, size - 3) + L"...";
+    if (max_size < 3) {
+        return inp.substr(0, max_size);
     }
-
+    return inp.substr(0, max_size - 3) + L"...";
 }
 
 std::wstring get_page_formatted_string(int page) {
@@ -2506,9 +2610,9 @@ bool command_requires_rect(const std::wstring& command) {
 }
 
 void parse_command_string(std::wstring command_string, std::string& command_name, std::wstring& command_data) {
-    int lindex = command_string.find(L"(");
-    int rindex = command_string.rfind(L")");
-    if (lindex < rindex) {
+    const size_t lindex = command_string.find(L'(');
+    const size_t rindex = command_string.rfind(L')');
+    if (lindex != std::wstring::npos && rindex != std::wstring::npos && lindex < rindex) {
         command_name = utf8_encode(command_string.substr(0, lindex));
         command_data = command_string.substr(lindex + 1, rindex - lindex - 1);
     }
@@ -2645,6 +2749,9 @@ void convert_color3(const float* in_color, int* out_color) {
 }
 
 fz_document* open_document_with_file_name(fz_context* context, std::wstring file_name) {
+    if (!context) {
+        return nullptr;
+    }
     float epub_width, epub_height;
     get_path_epub_size(file_name, &epub_width, &epub_height);
 
@@ -2653,6 +2760,7 @@ fz_document* open_document_with_file_name(fz_context* context, std::wstring file
     std::string css = EPUB_CSS.size() > 0 ? utf8_encode(EPUB_CSS) : std::string();
 
     fz_document* doc = nullptr;
+    fz_var(doc);
     fz_try(context) {
         doc = fz_open_document(context, file_name_utf8.c_str());
         if (doc && fz_is_document_reflowable(context, doc)) {
@@ -2915,8 +3023,8 @@ std::wstring clean_bib_item(std::wstring bib_item) {
     }
 
     std::wstring candid = bib_item_qstring.toStdWString();
-    while (candid.size() > 0 && ((candid[candid.size() - 1] > 128) || !std::isalpha(candid[candid.size() - 1]))) {
-        candid = candid.substr(0, candid.size() - 1);
+    while (!candid.empty() && !is_ascii_alpha(candid.back())) {
+        candid.pop_back();
     }
     return candid;
 }
@@ -3417,22 +3525,43 @@ std::wstring get_paper_name_from_reference_text(std::wstring reference_text) {
 }
 
 fz_rect get_first_page_size(fz_context* ctx, const std::wstring& document_path) {
+    if (!ctx) {
+        return fz_rect{ 0, 0, 100, 100 };
+    }
     std::string path = utf8_encode(document_path);
     bool failed = false;
-    
-    fz_rect bounds;
+
+    fz_rect bounds{ 0, 0, 100, 100 };
     fz_document* doc = nullptr;
     fz_page* first_page = nullptr;
 
+    fz_var(failed);
+    fz_var(bounds);
+    fz_var(doc);
+    fz_var(first_page);
+
     fz_try(ctx) {
         doc = fz_open_document(ctx, path.c_str());
-
-        first_page = fz_load_page(ctx, doc, 0);
-        bounds = fz_bound_page(ctx, first_page);
+        if (doc) {
+            first_page = fz_load_page(ctx, doc, 0);
+            if (first_page) {
+                bounds = fz_bound_page(ctx, first_page);
+            }
+            else {
+                failed = true;
+            }
+        }
+        else {
+            failed = true;
+        }
     }
     fz_always(ctx) {
-        fz_drop_page(ctx, first_page);
-        fz_drop_document(ctx, doc);
+        if (first_page) {
+            fz_drop_page(ctx, first_page);
+        }
+        if (doc) {
+            fz_drop_document(ctx, doc);
+        }
     }
     fz_catch(ctx) {
         failed = true;
@@ -3473,14 +3602,16 @@ bool does_paper_name_match_query(std::wstring query, std::wstring paper_name) {
 
 
 bool is_dot_index_end_of_a_reference(const std::vector<DocumentCharacter>& flat_chars, int dot_index) {
+    if (dot_index < 0) {
+        return false;
+    }
+    if (static_cast<size_t>(dot_index) + 2 >= flat_chars.size()) {
+        return true;
+    }
     int next_non_whitespace_index = -1;
     int prev_index = dot_index - 1;
     int context_begin = dot_index - 10;
     int context_end = dot_index + 10;
-
-    if (dot_index >= flat_chars.size()-2) {
-        return true;
-    }
 
     for (int candid = dot_index; candid < std::min((int)flat_chars.size(), dot_index+4); candid++) {
         if (flat_chars[candid].is_final) {
@@ -3556,13 +3687,13 @@ bool is_year(QString str) {
 bool is_text_refernce_rather_than_paper_name(std::wstring text) {
     text = strip_garbage_from_paper_name(text);
 
-    if (text.size() > 50) {
+    if (text.empty() || text.size() > 50) {
         return false;
     }
-    if ((text.find(L"et al") != -1) || (text.find(L"et. al") != -1)) {
+    if ((text.find(L"et al") != std::wstring::npos) || (text.find(L"et. al") != std::wstring::npos)) {
         return true;
     }
-    if (text.back() >= 0 && text.back() <= 128 && std::isdigit(text.back())) {
+    if (is_ascii_digit(text.back())) {
         return true;
     }
 
@@ -3594,12 +3725,95 @@ wchar_t case_sensitive_hash(const wchar_t& c){
 }
 
 bool pred_case_insensitive(const wchar_t& c1, const wchar_t& c2) {
-    return std::tolower(c1) == std::tolower(c2);
+    return fast_towlower(c1) == fast_towlower(c2);
 }
 
 wchar_t case_insensitive_hash(const wchar_t& c){
-    return std::tolower(c);
+    return fast_towlower(c);
 }
+
+namespace {
+
+struct CaseSensitiveHash {
+    wchar_t operator()(wchar_t c) const { return c; }
+};
+
+struct CaseSensitivePred {
+    bool operator()(wchar_t c1, wchar_t c2) const { return c1 == c2; }
+};
+
+struct CaseInsensitiveHash {
+    wchar_t operator()(wchar_t c) const { return fast_towlower(c); }
+};
+
+struct CaseInsensitivePred {
+    bool operator()(wchar_t c1, wchar_t c2) const { return fast_towlower(c1) == fast_towlower(c2); }
+};
+
+template<typename HashFn, typename PredFn>
+std::vector<SearchResult> search_text_with_index_impl(
+    const std::wstring& super_fast_search_index,
+    const std::vector<int>& page_begin_indices,
+    const std::wstring& query,
+    int begin_page,
+    int min_page,
+    int max_page,
+    HashFn hash,
+    PredFn pred) {
+
+    std::vector<SearchResult> output;
+    std::vector<SearchResult> before_results;
+
+    const int last_page = static_cast<int>(page_begin_indices.size()) - 1;
+    const int index_len = static_cast<int>(super_fast_search_index.size());
+    const int begin_index = std::clamp(page_begin_indices[min_page], 0, index_len);
+    const int end_index = max_page == last_page
+        ? index_len
+        : std::clamp(page_begin_indices[max_page + 1], begin_index, index_len);
+    bool is_before = true;
+
+    auto searcher = std::boyer_moore_searcher(query.begin(), query.end(), hash, pred);
+    auto search_end = super_fast_search_index.begin() + end_index;
+    auto it = std::search(
+        super_fast_search_index.begin() + begin_index,
+        search_end,
+        searcher);
+
+    int match_page = min_page;
+
+    for (; it != search_end; it = std::search(it + 1, search_end, searcher)) {
+        int start_index = static_cast<int>(it - super_fast_search_index.begin());
+
+        while ((static_cast<size_t>(match_page) + 1 < page_begin_indices.size()) && page_begin_indices[match_page + 1] <= start_index) {
+            match_page++;
+        }
+
+        if (match_page >= begin_page) {
+            is_before = false;
+        }
+
+        int match_end_index = start_index + static_cast<int>(query.size());
+
+        SearchResult res;
+        res.page = match_page;
+        res.begin_index_in_page = start_index - page_begin_indices[match_page];
+        res.end_index_in_page = match_end_index - page_begin_indices[match_page];
+
+        if (!((match_page < min_page) || (match_page > max_page))) {
+            if (is_before) {
+                before_results.push_back(res);
+            }
+            else {
+                output.push_back(res);
+            }
+        }
+    }
+
+    output.insert(output.end(), before_results.begin(), before_results.end());
+    return output;
+}
+
+} // namespace
 
 // a function to return a pred based on case sensitivity
 std::function<bool(const wchar_t&, const wchar_t&)> get_pred(SearchCaseSensitivity cs, const std::wstring& query) {
@@ -3624,11 +3838,8 @@ std::vector<SearchResult> search_text_with_index(const std::wstring& super_fast_
     int min_page,
     int max_page) {
 
-    std::vector<SearchResult> output;
-    std::vector<SearchResult> before_results;
-
     if (page_begin_indices.empty() || query.empty()) {
-        return output;
+        return {};
     }
 
     if (min_page < 0) {
@@ -3640,55 +3851,21 @@ std::vector<SearchResult> search_text_with_index(const std::wstring& super_fast_
         max_page = last_page;
     }
     if (min_page > max_page) {
-        return output;
+        return {};
     }
 
-    int begin_index = page_begin_indices[min_page];
-    int end_index = max_page == last_page ? static_cast<int>(super_fast_search_index.size()) : page_begin_indices[max_page + 1];
-    bool is_before = true;
+    const bool is_case_insensitive =
+        (case_sensitive == SearchCaseSensitivity::CaseInsensitive) ||
+        (case_sensitive != SearchCaseSensitivity::CaseSensitive && QString::fromStdWString(query).isLower());
 
-    auto pred = get_pred(case_sensitive, query);
-    auto hash = get_hash(case_sensitive, query);
-    auto searcher = std::boyer_moore_searcher(query.begin(), query.end(), hash, pred);
-    auto search_end = super_fast_search_index.begin() + end_index;
-    auto it = std::search(
-        super_fast_search_index.begin() + begin_index,
-        search_end,
-        searcher);
-
-    int match_page = min_page;
-
-    for (; it != search_end; it = std::search(it + 1, search_end, searcher)) {
-        int start_index = it - super_fast_search_index.begin();
-        //std::deque<fz_rect> match_rects;
-        //std::vector<fz_rect> compressed_match_rects;
-
-        while ((match_page < page_begin_indices.size() - 1) && page_begin_indices[match_page + 1] <= start_index) match_page++;
-
-        if (match_page >= begin_page) {
-            is_before = false;
-        }
-
-        int end_index = start_index + query.size();
-
-        SearchResult res;
-        res.page = match_page;
-        res.begin_index_in_page = start_index - page_begin_indices[match_page];
-        res.end_index_in_page = end_index - page_begin_indices[match_page];
-
-        if (!((match_page < min_page) || (match_page > max_page))) {
-            if (is_before) {
-                before_results.push_back(res);
-            }
-            else {
-                output.push_back(res);
-            }
-        }
+    if (is_case_insensitive) {
+        return search_text_with_index_impl(
+            super_fast_search_index, page_begin_indices, query, begin_page, min_page, max_page,
+            CaseInsensitiveHash{}, CaseInsensitivePred{});
     }
-
-    output.insert(output.end(), before_results.begin(), before_results.end());
-    return output;
-
+    return search_text_with_index_impl(
+        super_fast_search_index, page_begin_indices, query, begin_page, min_page, max_page,
+        CaseSensitiveHash{}, CaseSensitivePred{});
 }
 
 
@@ -3730,16 +3907,14 @@ std::vector<SearchResult> search_regex_with_index(const std::wstring& super_fast
 
     if (min_page < 0) min_page = 0;
     if (max_page > static_cast<int>(page_begin_indices.size()) - 1) max_page = static_cast<int>(page_begin_indices.size()) - 1;
-
+    if (min_page > max_page) {
+        return output;
+    }
 
     std::vector<SearchResult> before_results;
     bool is_before = true;
 
-    if (min_page < 0 || min_page >= page_begin_indices.size()) {
-        return output;
-    }
-
-    int offset = page_begin_indices[min_page];
+    int offset = std::clamp(page_begin_indices[min_page], 0, static_cast<int>(super_fast_search_index.size()));
     auto search_start = super_fast_search_index.cbegin() + offset;
     auto search_end = super_fast_search_index.cend();
 
@@ -3914,12 +4089,12 @@ bool is_abbreviation(const std::wstring& txt){
 
     for (auto c : txt){
         // prevent crash on non-ascii chars
-        if (c <= 0 || c > 128) continue;
+        if (c <= 0 || c >= 128) continue;
 
-        if (isupper(c)){
+        if (std::isupper(static_cast<unsigned char>(c))){
             n_upper++;
         }
-        else if (islower(c)){
+        else if (std::islower(static_cast<unsigned char>(c))){
             n_lower++;
         }
     }
@@ -3933,13 +4108,24 @@ bool is_in(char c, std::initializer_list<char> candidates){
 
 
 bool is_doc_valid(fz_context* ctx, std::string path) {
+    if (!ctx) {
+        return false;
+    }
     bool is_valid = false;
+    fz_document* doc = nullptr;
+
+    fz_var(is_valid);
+    fz_var(doc);
 
     fz_try(ctx) {
-        fz_document* doc = fz_open_document(ctx, path.c_str());
+        doc = fz_open_document(ctx, path.c_str());
         if (doc) {
             int n_pages = fz_count_pages(ctx, doc);
             is_valid = n_pages > 0;
+        }
+    }
+    fz_always(ctx) {
+        if (doc) {
             fz_drop_document(ctx, doc);
         }
     }
@@ -4112,6 +4298,9 @@ std::vector<WindowState> get_last_saved_windows_states() {
 }
 
 bool stext_page_has_lines(fz_stext_page* page) {
+    if (!page) {
+        return false;
+    }
     LL_ITER(block, page->first_block) {
         if (block->type == FZ_STEXT_BLOCK_TEXT) {
             LL_ITER(line, block->u.t.first_line) {

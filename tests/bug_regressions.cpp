@@ -33,6 +33,13 @@
 #include "vulkan_canvas.h"
 
 #include <QImage>
+#include <algorithm>
+#include <atomic>
+#include <cstdio>
+#include <cstring>
+#include <cwchar>
+#include <new>
+#include <set>
 #include <thread>
 
 // Globals normally defined in main.cpp
@@ -293,6 +300,7 @@ static void test_document_view_bugs() {
     QTemporaryDir tmp;
     DatabaseManager db;
     db.open(tmp.filePath("l.db").toStdWString(), tmp.filePath("g.db").toStdWString());
+    db.create_tables();
     fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
     {
         CachedChecksummer checksummer({});
@@ -436,6 +444,8 @@ extern std::map<std::wstring, std::wstring> ADDITIONAL_COMMANDS;
 AbsoluteRect get_rect_from_string(std::wstring str, DocumentView* dv);
 AbsoluteDocumentPos get_point_from_string(std::wstring str);
 std::wstring strip_garbage_from_paper_name(std::wstring paper_name);
+InputParseTreeNode parse_token(std::wstring token);
+bool is_text_refernce_rather_than_paper_name(std::wstring text);
 
 static void test_batch3_bugs() {
     QTemporaryDir tmp;
@@ -678,6 +688,7 @@ static void test_cpu_hotspot_optimizations() {
     QTemporaryDir tmp;
     DatabaseManager db;
     db.open(tmp.filePath("hl_local.db").toStdWString(), tmp.filePath("hl_shared.db").toStdWString());
+    db.create_tables();
     fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
     {
         CachedChecksummer cs({});
@@ -732,6 +743,391 @@ static void test_cpu_hotspot_optimizations() {
     }
 }
 
+static int collect_first_col_strings(void* out_set, int argc, char** argv, char** /*col_name*/) {
+    if (argc > 0 && argv[0] && out_set) {
+        static_cast<std::set<std::string>*>(out_set)->insert(argv[0]);
+    }
+    return 0;
+}
+
+static int collect_single_string(void* out_str, int argc, char** argv, char** /*col_name*/) {
+    if (argc > 0 && argv[0] && out_str) {
+        *static_cast<std::string*>(out_str) = argv[0];
+    }
+    return 0;
+}
+
+static void test_boost_fixes() {
+    // 1. SQLite WAL mode, synchronous=NORMAL, and secondary indexes.
+    {
+        QTemporaryDir tmp;
+        CHECK(tmp.isValid(), "Temporary directory for SQLite WAL/index test should be valid");
+        const std::wstring l_path = tmp.filePath("wal_local.db").toStdWString();
+        const std::wstring g_path = tmp.filePath("wal_shared.db").toStdWString();
+
+        DatabaseManager db;
+        CHECK(db.open(l_path, g_path), "DatabaseManager::open should succeed for WAL/index test");
+        db.create_tables();
+
+        std::string g_jmode, l_jmode, g_sync, l_sync;
+        CHECK(db.get_pragma_value("journal_mode", g_jmode, false) && (g_jmode == "wal" || g_jmode == "WAL"),
+              "global_db connection PRAGMA journal_mode must be WAL");
+        CHECK(db.get_pragma_value("journal_mode", l_jmode, true) && (l_jmode == "wal" || l_jmode == "WAL"),
+              "local_db connection PRAGMA journal_mode must be WAL");
+        CHECK(db.get_pragma_value("synchronous", g_sync, false) && g_sync == "1",
+              "global_db connection PRAGMA synchronous must be NORMAL (1)");
+        CHECK(db.get_pragma_value("synchronous", l_sync, true) && l_sync == "1",
+              "local_db connection PRAGMA synchronous must be NORMAL (1)");
+
+        // Memory DB should not error and should stay in memory journal mode.
+        {
+            DatabaseManager mem_db;
+            CHECK(mem_db.open(L":memory:", L":memory:"), "DatabaseManager::open(:memory:) should succeed");
+            std::string mem_jmode;
+            CHECK(mem_db.get_pragma_value("journal_mode", mem_jmode, false) && mem_jmode == "memory",
+                  ":memory: DB journal_mode must remain 'memory'");
+        }
+
+        // Unopened DatabaseManager::create_tables() should be safe.
+        {
+            DatabaseManager unopened_db;
+            unopened_db.create_tables();
+        }
+
+        auto verify_pragmas_and_indexes = [&](const std::wstring& db_path,
+                                              const std::vector<std::string>& expected_indexes,
+                                              const std::vector<std::pair<std::string, std::string>>& plan_checks,
+                                              const char* label) {
+            sqlite3* raw = nullptr;
+            CHECK(sqlite3_open(utf8_encode(db_path).c_str(), &raw) == SQLITE_OK && raw != nullptr,
+                  std::string("sqlite3_open for ") + label);
+            if (!raw) return;
+
+            std::string jmode;
+            char* err = nullptr;
+            int rc = sqlite3_exec(raw, "PRAGMA journal_mode;", collect_single_string, &jmode, &err);
+            if (err) { sqlite3_free(err); err = nullptr; }
+            CHECK(rc == SQLITE_OK && (jmode == "wal" || jmode == "WAL"),
+                  std::string("PRAGMA journal_mode should be WAL for ") + label);
+
+            std::set<std::string> indexes;
+            rc = sqlite3_exec(raw, "SELECT name FROM sqlite_master WHERE type='index';",
+                              collect_first_col_strings, &indexes, &err);
+            if (err) { sqlite3_free(err); err = nullptr; }
+            CHECK(rc == SQLITE_OK, std::string("sqlite_master index query should succeed for ") + label);
+            for (const auto& idx_name : expected_indexes) {
+                CHECK(indexes.find(idx_name) != indexes.end(),
+                      std::string("Expected SQLite index missing: ") + idx_name);
+            }
+
+            for (const auto& [query_sql, expected_idx] : plan_checks) {
+                std::set<std::string> plan_cols;
+                std::string eqp = std::string("EXPLAIN QUERY PLAN ") + query_sql;
+                auto eqp_cb = [](void* out_ptr, int argc, char** argv, char** /*col_name*/) -> int {
+                    if (argc > 0 && argv[argc - 1] && out_ptr) {
+                        static_cast<std::set<std::string>*>(out_ptr)->insert(argv[argc - 1]);
+                    }
+                    return 0;
+                };
+                rc = sqlite3_exec(raw, eqp.c_str(), eqp_cb, &plan_cols, &err);
+                if (err) { sqlite3_free(err); err = nullptr; }
+                bool used_index = false;
+                for (const auto& detail : plan_cols) {
+                    if (detail.find(expected_idx) != std::string::npos) {
+                        used_index = true;
+                    }
+                }
+                CHECK(rc == SQLITE_OK && used_index,
+                      std::string("Query plan should use ") + expected_idx + " for " + label);
+            }
+            sqlite3_close(raw);
+        };
+
+        // Perform a write so WAL is materialized cleanly on disk.
+        CHECK(db.insert_document_hash(L"/tmp/wal_doc.pdf", "wal_hash_1"),
+              "insert_document_hash should succeed in WAL mode");
+        CHECK(db.insert_highlight("wal_hash_1", L"wal hl", 1.0f, 2.0f, 3.0f, 4.0f, 'a', L"wal-hl-uuid"),
+              "insert_highlight should succeed in WAL mode");
+
+        verify_pragmas_and_indexes(g_path,
+                                   {"idx_highlights_document_path", "idx_bookmarks_document_path", "idx_links_src_document"},
+                                   {
+                                       {"SELECT * FROM highlights WHERE document_path='wal_hash_1';", "idx_highlights_document_path"},
+                                       {"SELECT * FROM bookmarks WHERE document_path='wal_hash_1';", "idx_bookmarks_document_path"},
+                                       {"SELECT * FROM links WHERE src_document='wal_hash_1';", "idx_links_src_document"},
+                                   },
+                                   "global_db");
+        verify_pragmas_and_indexes(l_path,
+                                   {"idx_document_hash_hash"},
+                                   {
+                                       {"SELECT path FROM document_hash WHERE hash='wal_hash_1';", "idx_document_hash_hash"},
+                                   },
+                                   "local_db");
+
+        // Pre-existing DB without secondary indexes should get them via ensure_database_compatibility.
+        {
+            const std::wstring legacy_l = tmp.filePath("legacy_l.db").toStdWString();
+            const std::wstring legacy_g = tmp.filePath("legacy_g.db").toStdWString();
+            sqlite3* lg = nullptr;
+            CHECK(sqlite3_open(utf8_encode(legacy_g).c_str(), &lg) == SQLITE_OK, "open legacy global db");
+            if (lg) {
+                char* err = nullptr;
+                sqlite3_exec(lg,
+                             "CREATE TABLE highlights (id INTEGER PRIMARY KEY AUTOINCREMENT, document_path TEXT, desc TEXT, text_annot TEXT, type char, creation_time timestamp, modification_time timestamp, uuid TEXT, begin_x real, begin_y real, end_x real, end_y real);",
+                             nullptr, nullptr, &err);
+                if (err) sqlite3_free(err);
+                sqlite3_close(lg);
+            }
+            DatabaseManager legacy_db;
+            CHECK(legacy_db.open(legacy_l, legacy_g), "open legacy DB via DatabaseManager");
+            legacy_db.ensure_database_compatibility(legacy_l, legacy_g);
+            verify_pragmas_and_indexes(legacy_g,
+                                       {"idx_highlights_document_path", "idx_bookmarks_document_path", "idx_links_src_document"},
+                                       {},
+                                       "legacy_global_db");
+        }
+    }
+
+    // 2. InputParseTreeNode zero-initialization and is_same safety.
+    {
+        // Placement new over 0xAA-poisoned buffer defeats -ftrivial-auto-var-init=zero.
+        alignas(InputParseTreeNode) unsigned char raw_buf_a[sizeof(InputParseTreeNode)];
+        alignas(InputParseTreeNode) unsigned char raw_buf_b[sizeof(InputParseTreeNode)];
+        std::memset(raw_buf_a, 0xAA, sizeof(raw_buf_a));
+        std::memset(raw_buf_b, 0x55, sizeof(raw_buf_b));
+        InputParseTreeNode* placed_a = new (raw_buf_a) InputParseTreeNode();
+        InputParseTreeNode* placed_b = new (raw_buf_b) InputParseTreeNode();
+        CHECK(placed_a->command == 0 && placed_a->defining_file_line == 0,
+              "Placement-new InputParseTreeNode must initialize command and defining_file_line to 0");
+        CHECK(!placed_a->shift_modifier && !placed_a->control_modifier && !placed_a->alt_modifier &&
+              !placed_a->command_modifier && !placed_a->requires_text && !placed_a->requires_symbol &&
+              !placed_a->is_root && !placed_a->is_final,
+              "Placement-new InputParseTreeNode must initialize all boolean flags to false");
+        CHECK(placed_a->is_same(placed_b), "Placement-new InputParseTreeNodes must compare equal deterministically");
+        placed_a->~InputParseTreeNode();
+        placed_b->~InputParseTreeNode();
+
+        InputParseTreeNode sym_node = parse_token(L"sym");
+        InputParseTreeNode txt_node = parse_token(L"txt");
+        InputParseTreeNode empty_node = parse_token(L"");
+        InputParseTreeNode unknown_node = parse_token(L"unknown_key_xyz");
+        CHECK(sym_node.command == 0 && sym_node.defining_file_line == 0,
+              "parse_token(\"sym\") must leave command/defining_file_line initialized");
+        CHECK(txt_node.command == 0 && txt_node.defining_file_line == 0,
+              "parse_token(\"txt\") must leave command/defining_file_line initialized");
+        CHECK(empty_node.command == 0 && empty_node.defining_file_line == 0,
+              "parse_token(\"\") must leave command/defining_file_line initialized");
+        CHECK(unknown_node.command == 0 && unknown_node.defining_file_line == 0,
+              "parse_token(\"unknown_key_xyz\") must leave command/defining_file_line initialized to 0");
+        CHECK(!sym_node.is_same(&txt_node), "sym and txt nodes must not compare equal");
+        CHECK(!sym_node.is_same(nullptr), "InputParseTreeNode::is_same(nullptr) must return false");
+
+        QTemporaryDir tmp;
+        QString keys_file = tmp.filePath("test_keys.config");
+        {
+            QFile kf(keys_file);
+            CHECK(kf.open(QIODevice::WriteOnly), "open test_keys.config");
+            kf.write("goto_mark <C-g>sym\n");
+            kf.write("search <C-g>txt\n");
+            kf.write("goto_beginning gg\n");
+            kf.write("next_page >\n");
+        }
+        ConfigManager cm(Path(L""), Path(L""), {});
+        CommandManager cmd_mgr(&cm);
+        InputHandler ih(Path(keys_file.toStdWString()), {}, &cmd_mgr);
+        auto mappings = ih.get_command_key_mappings();
+        CHECK(mappings.find("goto_beginning") != mappings.end(),
+              "InputHandler should parse keybindings with sym/txt sibling nodes cleanly");
+        CHECK(mappings.find("next_page") != mappings.end(),
+              "InputHandler should parse unmatched '>' keybinding safely");
+        CHECK(ih.is_on_final_or_root_node(), "Initial InputHandler node should be root");
+    }
+
+    // 3. ConfigManager null-safety, iswspace safety, and thread-safe snapshot/accessors.
+    {
+        extern float BACKGROUND_COLOR[3];
+        extern int FONT_SIZE;
+        extern UIRect PORTRAIT_BACK_UI_RECT;
+        extern int MAIN_WINDOW_SIZE[2];
+
+        QTemporaryDir tmp;
+        ConfigManager cm(Path(L""), Path(L""), {});
+        CHECK(cm.get_config<int>(L"nonexistent_config_key_xyz") == nullptr,
+              "ConfigManager::get_config on unknown key must return nullptr instead of dereferencing null");
+
+        cm.deserialize_config("epub_css", L"   ");
+        CHECK(get_epub_css_snapshot().empty(),
+              "Whitespace-only epub_css config should deserialize safely to empty string");
+
+        CHECK(cm.deserialize_config("background_color", L"  #112233"),
+              "background_color '#112233' should deserialize and report changed");
+        CHECK(std::abs(BACKGROUND_COLOR[0] - (17.0f / 255.0f)) < 1e-4f &&
+              std::abs(BACKGROUND_COLOR[1] - (34.0f / 255.0f)) < 1e-4f &&
+              std::abs(BACKGROUND_COLOR[2] - (51.0f / 255.0f)) < 1e-4f,
+              "background_color '#112233' must decode RGB components accurately");
+
+        CHECK(cm.deserialize_config("background_color", L"\u2003 0.1 0.2 0.3"),
+              "Non-ASCII whitespace prefix in deserialize_config should be skipped cleanly by iswspace");
+        CHECK(std::abs(BACKGROUND_COLOR[0] - 0.1f) < 1e-4f &&
+              std::abs(BACKGROUND_COLOR[1] - 0.2f) < 1e-4f &&
+              std::abs(BACKGROUND_COLOR[2] - 0.3f) < 1e-4f,
+              "Non-ASCII whitespace-prefixed color should decode 0.1 0.2 0.3");
+
+        CHECK(!cm.deserialize_config("background_color", L"invalid_color_value"),
+              "Invalid color parse must return false");
+        CHECK(std::abs(BACKGROUND_COLOR[0] - 0.1f) < 1e-4f &&
+              std::abs(BACKGROUND_COLOR[1] - 0.2f) < 1e-4f &&
+              std::abs(BACKGROUND_COLOR[2] - 0.3f) < 1e-4f,
+              "Failed color parse must preserve previous BACKGROUND_COLOR");
+
+        // Parse failures in generic, rect, and ivec2 deserializers must preserve previous values.
+        const int prev_font = FONT_SIZE;
+        CHECK(!cm.deserialize_config("font_size", L"not_an_int") && FONT_SIZE == prev_font,
+              "Invalid int config must preserve previous value");
+        const UIRect prev_rect = PORTRAIT_BACK_UI_RECT;
+        CHECK(!cm.deserialize_config("portrait_back_ui_rect", L"1 0.5") &&
+              PORTRAIT_BACK_UI_RECT.left == prev_rect.left &&
+              PORTRAIT_BACK_UI_RECT.bottom == prev_rect.bottom,
+              "Truncated rect config must preserve previous value");
+        const int prev_win_w = MAIN_WINDOW_SIZE[0];
+        const int prev_win_h = MAIN_WINDOW_SIZE[1];
+        CHECK(!cm.deserialize_config("main_window_size", L"800") &&
+              MAIN_WINDOW_SIZE[0] == prev_win_w && MAIN_WINDOW_SIZE[1] == prev_win_h,
+              "Truncated ivec2 config must preserve previous value");
+
+        set_epub_dimensions_thread_safe(512.0f, 768.0f);
+        float w = 0.0f, h = 0.0f, fs = 0.0f;
+        std::wstring css;
+        get_epub_layout_params_snapshot(&w, &h, &fs, &css);
+        CHECK(std::abs(w - 512.0f) < 1e-4f && std::abs(h - 768.0f) < 1e-4f,
+              "get_epub_layout_params_snapshot must reflect set_epub_dimensions_thread_safe");
+
+        QString cfg_a = tmp.filePath("reload_a.config");
+        QString cfg_b = tmp.filePath("reload_b.config");
+        {
+            QFile fa(cfg_a);
+            CHECK(fa.open(QIODevice::WriteOnly), "open reload_a.config");
+            fa.write("super_fast_search 1\nepub_css body { color: black; }\n");
+        }
+        {
+            QFile fb(cfg_b);
+            CHECK(fb.open(QIODevice::WriteOnly), "open reload_b.config");
+            fb.write("super_fast_search 0\nepub_css p { margin: 2px; }\n");
+        }
+
+        std::atomic<bool> stop{false};
+        std::atomic<bool> saw_invalid_css{false};
+        std::atomic<bool> copy_missing{false};
+        std::thread reader([&]() {
+            while (!stop.load(std::memory_order_acquire)) {
+                BackgroundConfigSnapshot snap = get_background_config_snapshot();
+                std::wstring cur_css = get_epub_css_snapshot();
+                (void)get_super_fast_search_snapshot();
+                auto copy_sfs = cm.get_config_value_copy<bool>(L"super_fast_search");
+                if (!copy_sfs.has_value()) {
+                    copy_missing.store(true, std::memory_order_release);
+                }
+                auto check_valid = [](const std::wstring& s) {
+                    return s.empty() ||
+                           s == L"body { color: black; }" ||
+                           s == L"p { margin: 2px; }";
+                };
+                if (!check_valid(snap.epub_css) || !check_valid(cur_css)) {
+                    saw_invalid_css.store(true, std::memory_order_release);
+                }
+            }
+        });
+
+        for (int i = 0; i < 60; ++i) {
+            std::vector<std::string> changed;
+            cm.deserialize_file(&changed, (i % 2 == 0 ? cfg_a : cfg_b).toStdWString(), true);
+        }
+        for (int i = 0; i < 20; ++i) {
+            std::vector<std::string> changed;
+            cm.deserialize(&changed,
+                           Path((i % 2 == 0 ? cfg_a : cfg_b).toStdWString()),
+                           Path(L""),
+                           {});
+        }
+        stop.store(true, std::memory_order_release);
+        reader.join();
+
+        CHECK(!copy_missing.load(),
+              "get_config_value_copy must consistently find super_fast_search during concurrent reloads");
+        CHECK(!saw_invalid_css.load(),
+              "Concurrent ConfigManager reload and snapshot reads must never observe torn EPUB_CSS");
+        CHECK(get_epub_css_snapshot() == L"p { margin: 2px; }",
+              "Final EPUB_CSS snapshot should match last reloaded config");
+        CHECK(!get_super_fast_search_snapshot(),
+              "Final SUPER_FAST_SEARCH snapshot should match last reloaded config");
+    }
+
+    // 4. Non-ASCII wchar_t search safety (no <cctype> UB on wide characters).
+    {
+        std::wstring text = L"caf\u00e9 \u2603 \u0410\u0430 ABC";
+        std::vector<int> pages = {0};
+
+        auto res_non_ascii = search_text_with_index(text, pages, L"caf\u00e9",
+                                                    SearchCaseSensitivity::CaseInsensitive, 0, 0, 0);
+        CHECK(res_non_ascii.size() == 1 && res_non_ascii[0].begin_index_in_page == 0,
+              "search_text_with_index CaseInsensitive must handle non-ASCII wchar_t safely");
+
+        auto res_symbol = search_text_with_index(text, pages, L"\u2603",
+                                                 SearchCaseSensitivity::CaseInsensitive, 0, 0, 0);
+        CHECK(res_symbol.size() == 1,
+              "search_text_with_index CaseInsensitive must handle >255 Unicode chars safely");
+
+        auto res_ascii = search_text_with_index(text, pages, L"abc",
+                                                SearchCaseSensitivity::CaseInsensitive, 0, 0, 0);
+        CHECK(res_ascii.size() == 1,
+              "search_text_with_index CaseInsensitive must match ASCII amid non-ASCII text");
+
+        auto res_case_sens = search_text_with_index(text, pages, L"abc",
+                                                    SearchCaseSensitivity::CaseSensitive, 0, 0, 0);
+        CHECK(res_case_sens.empty(),
+              "search_text_with_index CaseSensitive must not match differently-cased ASCII");
+    }
+
+    // 5. truncate_string, parse_command_string, and is_text_refernce_rather_than_paper_name guards.
+    {
+        CHECK(truncate_string(L"abcdef", 0).empty(),
+              "truncate_string with size=0 must return empty string safely");
+        CHECK(truncate_string(L"abcdef", -5).empty(),
+              "truncate_string with negative size must return empty string safely");
+        CHECK(truncate_string(L"abcdef", 2).size() <= 2,
+              "truncate_string with size=2 must not exceed requested size or throw");
+        CHECK(truncate_string(L"abcdef", 5) == L"ab...",
+              "truncate_string with size=5 must truncate with ellipsis");
+        CHECK(truncate_string(L"abc", 5) == L"abc",
+              "truncate_string shorter than limit must return input unchanged");
+
+        std::string cmd_name;
+        std::wstring cmd_data;
+        parse_command_string(L"cmd(arg)", cmd_name, cmd_data);
+        CHECK(cmd_name == "cmd" && cmd_data == L"arg",
+              "parse_command_string should parse valid command(arg)");
+
+        parse_command_string(L"foo)", cmd_name, cmd_data);
+        CHECK(cmd_name == "foo)" && cmd_data.empty(),
+              "parse_command_string must not treat missing '(' as npos < rindex");
+
+        parse_command_string(L")(", cmd_name, cmd_data);
+        CHECK(cmd_name == ")(" && cmd_data.empty(),
+              "parse_command_string must handle reversed parens safely");
+
+        parse_command_string(L"plain", cmd_name, cmd_data);
+        CHECK(cmd_name == "plain" && cmd_data.empty(),
+              "parse_command_string should handle command without parens");
+
+        CHECK(!is_text_refernce_rather_than_paper_name(L""),
+              "is_text_refernce_rather_than_paper_name(L\"\") must return false without OOB .back()");
+        CHECK(!is_text_refernce_rather_than_paper_name(L"...."),
+              "is_text_refernce_rather_than_paper_name(L\"....\") must return false without OOB .back()");
+        CHECK(is_text_refernce_rather_than_paper_name(L"Smith et al. 2020"),
+              "is_text_refernce_rather_than_paper_name should detect reference string");
+    }
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
 
@@ -746,11 +1142,20 @@ int main(int argc, char** argv) {
     test_batch5_bugs();
     test_batch6_bugs();
     test_cpu_hotspot_optimizations();
+    test_boost_fixes();
 
     if (failures > 0) {
-        std::cerr << failures << " regression check(s) FAILED\n";
+        if (std::fwide(stderr, 0) > 0) {
+            std::wcerr << failures << L" regression check(s) FAILED\n";
+        } else {
+            std::cerr << failures << " regression check(s) FAILED\n";
+        }
         return 1;
     }
-    std::cout << "PASS: all bug regression checks passed\n";
+    if (std::fwide(stdout, 0) > 0) {
+        std::wcout << L"PASS: all bug regression checks passed\n";
+    } else {
+        std::cout << "PASS: all bug regression checks passed\n";
+    }
     return 0;
 }

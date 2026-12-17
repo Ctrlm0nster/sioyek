@@ -12,7 +12,9 @@
 #include <condition_variable>
 #include <map>
 #include <optional>
+#include <string_view>
 #include <thread>
+#include <unordered_map>
 
 #include <qobject.h>
 #include <qtimer.h>
@@ -103,6 +105,7 @@ struct RenderResponse {
     unsigned int last_access_time = 0; ///< Access timestamp used for LRU cache eviction.
     int thread = -1;                   ///< Worker thread index that produced or owns this response.
     fz_pixmap* pixmap = nullptr;       ///< MuPDF CPU pixmap buffer (retained until dropped).
+    QImage image;                      ///< Pre-converted RGBA8888 raster ready for RenderImages registration.
     int width = -1;                    ///< Raster width in physical pixels.
     int height = -1;                   ///< Raster height in physical pixels.
     RenderHandle texture = 0;          ///< Unique RenderHandle registered in RenderImages.
@@ -188,6 +191,69 @@ class PdfRenderer : public QObject {
     std::vector<SearchResult>* active_search_results = nullptr;///< Search results target being populated.
     bool search_cancelled = false;                             ///< Cooperative search cancellation flag.
     std::vector<RenderResponse> cached_responses;              ///< LRU cache of rendered and in-flight responses.
+
+    struct RenderPageBucketKey {
+        std::wstring path;
+        int page = 0;
+        int slice_index = -1;
+        int num_h_slices = 1;
+        int num_v_slices = 1;
+    };
+
+    struct RenderPageBucketKeyView {
+        std::wstring_view path;
+        int page = 0;
+        int slice_index = -1;
+        int num_h_slices = 1;
+        int num_v_slices = 1;
+    };
+
+    struct RenderPageBucketHash {
+        using is_transparent = void;
+
+        static size_t hash_parts(std::wstring_view path, int page, int slice_index, int num_h_slices, int num_v_slices) noexcept {
+            size_t h = std::hash<std::wstring_view>{}(path);
+            auto mix = [&h](int v) noexcept {
+                h ^= std::hash<int>{}(v) + static_cast<size_t>(0x9e3779b97f4a7c15ULL) + (h << 6) + (h >> 2);
+            };
+            mix(page);
+            mix(slice_index);
+            mix(num_h_slices);
+            mix(num_v_slices);
+            return h;
+        }
+
+        size_t operator()(const RenderPageBucketKey& k) const noexcept {
+            return hash_parts(k.path, k.page, k.slice_index, k.num_h_slices, k.num_v_slices);
+        }
+        size_t operator()(const RenderPageBucketKeyView& k) const noexcept {
+            return hash_parts(k.path, k.page, k.slice_index, k.num_h_slices, k.num_v_slices);
+        }
+    };
+
+    struct RenderPageBucketEqual {
+        using is_transparent = void;
+
+        static bool equal_parts(std::wstring_view ap, int apage, int aslice, int anh, int anv,
+                                std::wstring_view bp, int bpage, int bslice, int bnh, int bnv) noexcept {
+            return apage == bpage && aslice == bslice && anh == bnh && anv == bnv && ap == bp;
+        }
+
+        bool operator()(const RenderPageBucketKey& a, const RenderPageBucketKey& b) const noexcept {
+            return equal_parts(a.path, a.page, a.slice_index, a.num_h_slices, a.num_v_slices,
+                               b.path, b.page, b.slice_index, b.num_h_slices, b.num_v_slices);
+        }
+        bool operator()(const RenderPageBucketKey& a, const RenderPageBucketKeyView& b) const noexcept {
+            return equal_parts(a.path, a.page, a.slice_index, a.num_h_slices, a.num_v_slices,
+                               b.path, b.page, b.slice_index, b.num_h_slices, b.num_v_slices);
+        }
+        bool operator()(const RenderPageBucketKeyView& a, const RenderPageBucketKey& b) const noexcept {
+            return equal_parts(a.path, a.page, a.slice_index, a.num_h_slices, a.num_v_slices,
+                               b.path, b.page, b.slice_index, b.num_h_slices, b.num_v_slices);
+        }
+    };
+
+    std::unordered_map<RenderPageBucketKey, std::vector<size_t>, RenderPageBucketHash, RenderPageBucketEqual> cached_page_index; ///< Bucket index into cached_responses.
     std::vector<std::thread> worker_threads;                   ///< Worker thread pool.
     std::thread search_thread;                                 ///< Dedicated background search thread.
     std::vector<bool> thread_busy_status;                      ///< Per-worker busy status flags.
@@ -221,6 +287,10 @@ class PdfRenderer : public QObject {
     void queue_pixmap_drop(int thread_index, fz_pixmap* pixmap);
     bool should_cancel_search();
     size_t cache_capacity_entries() const;
+    void add_cache_index_entry_locked(const RenderRequest& req, size_t index);
+    void rebuild_cache_index_locked();
+    int find_pending_index_locked(const RenderRequest& request, int owner) const;
+    bool is_request_cached_or_pending_locked(const RenderRequest& request) const;
     void update_gc_timer_state();
     void run(int thread_index);
     void run_search(int thread_index);

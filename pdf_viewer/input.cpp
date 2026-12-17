@@ -21,6 +21,7 @@
 
 #include "coordinates.h"
 #include "utils.h"
+#include "config.h"
 #include "input.h"
 #include "main_widget.h"
 #include "ui.h"
@@ -3417,9 +3418,10 @@ public:
     FitEpubToWindowCommand(MainWidget* w) : Command(cname, w) {};
 
     void perform() {
-
-        EPUB_WIDTH = widget->width() / widget->dv()->get_zoom_level();
-        EPUB_HEIGHT = widget->height() / widget->dv()->get_zoom_level();
+        float zoom = widget->dv()->get_zoom_level();
+        if (zoom > 0.0f) {
+            set_epub_dimensions_thread_safe(widget->width() / zoom, widget->height() / zoom);
+        }
         widget->on_config_changed("epub_width");
     }
 };
@@ -7878,7 +7880,7 @@ void get_tokens(std::wstring line, std::vector<std::wstring>& tokens) {
         if (stack_depth && (c != '>') && (c != '<')) {
             stack.push_back(c);
         }
-        else if (c == '>') {
+        else if (c == '>' && stack_depth > 0) {
             stack_depth--;
             if (stack_depth == 0) {
                 tokens.push_back(stack);
@@ -8178,6 +8180,9 @@ bool is_digit(int key) {
 std::unique_ptr<Command> InputHandler::get_menu_command(MainWidget* w, QKeyEvent* key_event, bool shift_pressed, bool control_pressed, bool command_pressed, bool alt_pressed) {
     // get the command for keyevent while we are in a menu. In menus we don't
     // support key melodies so we just check the children of the root if they match
+    if (!root) {
+        return {};
+    }
     int key = get_event_key(key_event, &shift_pressed, &control_pressed, &command_pressed, &alt_pressed);
     for (auto child : root->children) {
         if (child->is_final && child->matches(key, shift_pressed, control_pressed, command_pressed, alt_pressed)){
@@ -8235,6 +8240,12 @@ int InputHandler::get_event_key(QKeyEvent* key_event, bool* shift_pressed, bool*
 }
 
 std::unique_ptr<Command> InputHandler::handle_key(MainWidget* w, QKeyEvent* key_event, bool shift_pressed, bool control_pressed, bool command_pressed, bool alt_pressed, int* num_repeats) {
+    if (!current_node) {
+        current_node = root;
+    }
+    if (!current_node) {
+        return nullptr;
+    }
 
     int key = get_event_key(key_event, &shift_pressed, &control_pressed, &command_pressed, &alt_pressed);
     if (current_node == root && is_digit(key)) {
@@ -8310,6 +8321,9 @@ void InputHandler::delete_current_parse_tree(InputParseTreeNode* node_to_delete)
 }
 
 bool InputParseTreeNode::is_same(const InputParseTreeNode* other) {
+    if (other == nullptr) {
+        return false;
+    }
     return (command == other->command) &&
         (shift_modifier == other->shift_modifier) &&
         (control_modifier == other->control_modifier) &&
@@ -8347,14 +8361,17 @@ std::unordered_map<std::string, std::vector<std::string>> InputHandler::get_comm
 }
 
 void InputHandler::get_commands_with_current_prefix_helper(InputParseTreeNode* node, std::vector<InputParseTreeNode*>& prefix, std::unordered_map<std::string, std::vector<std::string>>& map) const {
+    if (!node) {
+        return;
+    }
     for (size_t i = 0; i < node->children.size(); i++) {
         prefix.push_back(node->children[i]);
         if (node->children[i]->is_final){
             std::string full_name;
-            int index = 0;
+            size_t index = 0;
             for (const auto& name : node->children[i]->name_){
                 full_name += name;
-                if (index < node->children[i]->name_.size() - 1){
+                if (index + 1 < node->children[i]->name_.size()){
                     full_name += ";";
                 }
                 index++;
@@ -8387,6 +8404,9 @@ bool InputHandler::is_on_final_or_root_node() const {
 void InputHandler::add_command_key_mappings(InputParseTreeNode* thisroot,
     std::unordered_map<std::string, std::vector<std::string>>& map,
     std::vector<InputParseTreeNode*>& prefix) const {
+    if (!thisroot) {
+        return;
+    }
 
     if (thisroot->is_final) {
         if (thisroot->name_.size() == 1) {
@@ -8426,8 +8446,8 @@ std::string InputHandler::get_key_name_from_key_code(int key_code) const {
     };
 
     //if (((key_code <= 'z') && (key_code >= 'a')) || ((key_code <= 'Z') && (key_code >= 'A'))) {
-    if (key_code < 127) {
-        result.push_back(key_code);
+    if (key_code >= 0 && key_code < 127) {
+        result.push_back(static_cast<char>(key_code));
         return result;
     }
     auto it = keymap.find(key_code);
@@ -8446,6 +8466,9 @@ std::string InputHandler::get_key_name_from_key_code(int key_code) const {
 std::string InputHandler::get_key_string_from_tree_node_sequence(const std::vector<InputParseTreeNode*> seq) const {
     std::string res;
     for (size_t i = 0; i < seq.size(); i++) {
+        if (!seq[i]) {
+            continue;
+        }
         bool has_modifier = seq[i]->alt_modifier || seq[i]->shift_modifier || seq[i]->control_modifier || seq[i]->command_modifier;
         if (has_modifier) {
             res += "<";
