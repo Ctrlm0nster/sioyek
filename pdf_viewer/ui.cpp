@@ -17,6 +17,7 @@
 extern std::wstring DEFAULT_OPEN_FILE_PATH;
 extern float DARK_MODE_CONTRAST;
 extern float BACKGROUND_COLOR[3];
+extern float UI_BACKGROUND_COLOR[3];
 extern bool RULER_MODE;
 extern float VISUAL_MARK_NEXT_PAGE_FRACTION;
 extern float VISUAL_MARK_NEXT_PAGE_THRESHOLD;
@@ -1425,9 +1426,12 @@ BaseSelectorWidget::BaseSelectorWidget(QAbstractItemView* item_view, bool fuzzy,
 
     resize(300, 800);
     QVBoxLayout* layout = new QVBoxLayout;
+    layout->setContentsMargins(12, 12, 12, 12);
+    layout->setSpacing(8);
     setLayout(layout);
 
     line_edit = new MyLineEdit(parent);
+    line_edit->setClearButtonEnabled(true);
     abstract_item_view = item_view;
     abstract_item_view->setParent(this);
     abstract_item_view->setModel(proxy_model);
@@ -1790,12 +1794,36 @@ void BaseSelectorWidget::handle_edit() {
 
 void BaseSelectorWidget::on_config_file_changed() {
     QString font_size_stylesheet = "";
+    int px = (FONT_SIZE > 0) ? FONT_SIZE : 14;
     if (FONT_SIZE > 0) {
-        font_size_stylesheet = QString("font-size: %1px").arg(FONT_SIZE);
+        font_size_stylesheet = QString("font-size: %1px;").arg(FONT_SIZE);
     }
 
+    QColor bg_col(static_cast<int>(std::clamp(UI_BACKGROUND_COLOR[0], 0.0f, 1.0f) * 255),
+                  static_cast<int>(std::clamp(UI_BACKGROUND_COLOR[1], 0.0f, 1.0f) * 255),
+                  static_cast<int>(std::clamp(UI_BACKGROUND_COLOR[2], 0.0f, 1.0f) * 255));
+    const bool dark_bg = bg_col.lightness() < 128;
+    QString border_col = dark_bg ? "rgba(255, 255, 255, 0.16)" : "rgba(0, 0, 0, 0.16)";
+    QString input_bg = dark_bg ? "rgba(255, 255, 255, 0.06)" : "rgba(0, 0, 0, 0.04)";
+    QString hover_bg = dark_bg ? "rgba(255, 255, 255, 0.08)" : "rgba(0, 0, 0, 0.06)";
+
     setStyleSheet(get_ui_stylesheet(true) + font_size_stylesheet);
-    get_view()->setStyleSheet(get_view_stylesheet_type_name() + "::item::selected{" + get_selected_stylesheet() + "}");
+    if (line_edit) {
+        line_edit->setStyleSheet(QString(
+            "QLineEdit { background-color: %1; border: 1px solid %2; border-radius: 6px; padding: 6px 10px; font-size: %3px; }"
+            "QLineEdit:focus { border-color: #7dc4ff; }"
+        ).arg(input_bg, border_col, QString::number(px)));
+    }
+    const QString view_type = get_view_stylesheet_type_name();
+    get_view()->setStyleSheet(QString(
+        "%1 { border: 1px solid %2; border-radius: 6px; padding: 4px; outline: 0; font-size: %3px; }"
+        "%1::item { padding: 5px 8px; border-radius: 4px; }"
+        "%1::item:hover { background-color: %4; }"
+        "%1::item::selected { %5 border-radius: 4px; }"
+        "QScrollBar:vertical { width: 8px; background: transparent; }"
+        "QScrollBar::handle:vertical { background: %2; border-radius: 4px; min-height: 24px; }"
+        "QScrollBar::add-line:vertical, QScrollBar::sub-line:vertical { height: 0px; }"
+    ).arg(view_type, border_col, QString::number(px), hover_bg, get_selected_stylesheet(true)));
 }
 
 void BaseSelectorWidget::resizeEvent(QResizeEvent* resize_event) {
@@ -2136,12 +2164,12 @@ WhichKeyWidget::WhichKeyWidget(QWidget* parent)
     setFocusPolicy(Qt::NoFocus);
 
     QVBoxLayout* root = new QVBoxLayout(this);
-    root->setContentsMargins(10, 8, 10, 8);
-    root->setSpacing(6);
+    root->setContentsMargins(16, 12, 16, 12);
+    root->setSpacing(10);
 
     header_bar = new QWidget(this);
     QHBoxLayout* header_layout = new QHBoxLayout(header_bar);
-    header_layout->setContentsMargins(4, 2, 4, 4);
+    header_layout->setContentsMargins(2, 0, 2, 8);
     header_layout->setSpacing(12);
 
     header_left = new QLabel(header_bar);
@@ -2153,9 +2181,9 @@ WhichKeyWidget::WhichKeyWidget(QWidget* parent)
 
     grid_container = new QWidget(this);
     grid_layout = new QGridLayout(grid_container);
-    grid_layout->setContentsMargins(4, 2, 4, 2);
-    grid_layout->setHorizontalSpacing(18);
-    grid_layout->setVerticalSpacing(4);
+    grid_layout->setContentsMargins(2, 2, 2, 2);
+    grid_layout->setHorizontalSpacing(22);
+    grid_layout->setVerticalSpacing(6);
     root->addWidget(grid_container);
 
     overflow_label = new QLabel(this);
@@ -2166,19 +2194,28 @@ WhichKeyWidget::WhichKeyWidget(QWidget* parent)
     apply_theme_stylesheet();
 }
 
+static QColor derive_which_key_bg() {
+    QColor base(static_cast<int>(std::clamp(STATUS_BAR_COLOR[0], 0.0f, 1.0f) * 255),
+                static_cast<int>(std::clamp(STATUS_BAR_COLOR[1], 0.0f, 1.0f) * 255),
+                static_cast<int>(std::clamp(STATUS_BAR_COLOR[2], 0.0f, 1.0f) * 255));
+    // Lift pitch-black default status bar to a rich charcoal card so borders and badges read crisply.
+    if (base.red() < 16 && base.green() < 16 && base.blue() < 16) {
+        return QColor(24, 26, 34, 248);
+    }
+    base.setAlpha(248);
+    return base;
+}
+
 void WhichKeyWidget::paintEvent(QPaintEvent* event) {
     (void)event;
     QPainter painter(this);
     painter.setRenderHint(QPainter::Antialiasing, true);
-    QColor bg_col(static_cast<int>(std::clamp(STATUS_BAR_COLOR[0], 0.0f, 1.0f) * 255),
-                  static_cast<int>(std::clamp(STATUS_BAR_COLOR[1], 0.0f, 1.0f) * 255),
-                  static_cast<int>(std::clamp(STATUS_BAR_COLOR[2], 0.0f, 1.0f) * 255),
-                  245);
+    QColor bg_col = derive_which_key_bg();
     const bool dark_bg = bg_col.lightness() < 128;
-    QColor border_col = dark_bg ? QColor(255, 255, 255, 80) : QColor(0, 0, 0, 80);
+    QColor border_col = dark_bg ? QColor(125, 196, 255, 95) : QColor(29, 95, 167, 95);
     painter.setBrush(bg_col);
     painter.setPen(QPen(border_col, 1));
-    painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 6, 6);
+    painter.drawRoundedRect(rect().adjusted(0, 0, -1, -1), 10, 10);
 }
 
 void WhichKeyWidget::apply_theme_stylesheet() {
@@ -2186,48 +2223,51 @@ void WhichKeyWidget::apply_theme_stylesheet() {
     if (header_right) header_right->setProperty("wkRole", "headerRight");
     if (overflow_label) overflow_label->setProperty("wkRole", "muted");
 
-    QString bg = get_color_qml_string(STATUS_BAR_COLOR[0], STATUS_BAR_COLOR[1], STATUS_BAR_COLOR[2]);
+    QColor bg_col = derive_which_key_bg();
+    QString bg = QString("rgba(%1, %2, %3, %4)").arg(bg_col.red()).arg(bg_col.green()).arg(bg_col.blue()).arg(bg_col.alpha());
     QString fg = get_color_qml_string(STATUS_BAR_TEXT_COLOR[0], STATUS_BAR_TEXT_COLOR[1], STATUS_BAR_TEXT_COLOR[2]);
-    int pt_px = (STATUS_BAR_FONT_SIZE > 0) ? std::clamp(STATUS_BAR_FONT_SIZE - 2, 11, 22) : 13;
+    int pt_px = (STATUS_BAR_FONT_SIZE > 0) ? std::clamp(STATUS_BAR_FONT_SIZE, 13, 20) : 14;
 
-    QColor bg_col(static_cast<int>(std::clamp(STATUS_BAR_COLOR[0], 0.0f, 1.0f) * 255),
-                  static_cast<int>(std::clamp(STATUS_BAR_COLOR[1], 0.0f, 1.0f) * 255),
-                  static_cast<int>(std::clamp(STATUS_BAR_COLOR[2], 0.0f, 1.0f) * 255));
     const bool dark_bg = bg_col.lightness() < 128;
-    QString border_col = dark_bg ? "rgba(255, 255, 255, 0.28)" : "rgba(0, 0, 0, 0.28)";
-    QString card_bg = dark_bg ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.10)";
-    QString accent_col = dark_bg ? "#7dc4ff" : "#1d5fa7";
-    QString group_col = dark_bg ? "#f2b866" : "#a85700";
-    QString muted_col = dark_bg ? "rgba(255, 255, 255, 0.72)" : "rgba(0, 0, 0, 0.68)";
+    QString divider_col = dark_bg ? "rgba(255, 255, 255, 0.14)" : "rgba(0, 0, 0, 0.14)";
+    QString badge_border = dark_bg ? "rgba(125, 196, 255, 0.42)" : "rgba(29, 95, 167, 0.38)";
+    QString badge_bg = dark_bg ? "rgba(125, 196, 255, 0.16)" : "rgba(29, 95, 167, 0.12)";
+    QString row_bg = dark_bg ? "rgba(255, 255, 255, 0.04)" : "rgba(0, 0, 0, 0.03)";
+    QString accent_col = dark_bg ? "#89caff" : "#15539e";
+    QString group_col = dark_bg ? "#f5c273" : "#9c5200";
+    QString muted_col = dark_bg ? "rgba(255, 255, 255, 0.58)" : "rgba(0, 0, 0, 0.58)";
 
     QString font_family = QString::fromStdWString(UI_FONT_FACE_NAME);
-    QFont base_font(font_family.isEmpty() ? QString("monospace") : font_family);
+    QFont base_font(font_family.isEmpty() ? QString("sans-serif") : font_family);
     base_font.setPixelSize(pt_px);
     setFont(base_font);
 
     setObjectName("WhichKeyRoot");
     setStyleSheet(QString(
-        "#WhichKeyRoot { background-color: %1; color: %2; border: 1px solid %3; border-radius: 6px; font-size: %4px; }"
+        "#WhichKeyRoot { background-color: %1; color: %2; border: 1px solid %3; border-radius: 10px; font-size: %4px; }"
         "QWidget { background: transparent; }"
+        "QWidget[wkCell='true'] { background-color: %9; border-radius: 6px; }"
         "QLabel { color: %2; background: transparent; font-size: %4px; }"
-        "QLabel[wkRole='headerLeft'] { color: %5; font-weight: bold; }"
-        "QLabel[wkRole='headerRight'] { color: %6; }"
-        "QLabel[wkRole='keyBadge'] { background-color: %7; color: %5; border: 1px solid %3; border-radius: 3px; padding: 1px 6px; font-weight: bold; }"
+        "QLabel[wkRole='headerLeft'] { color: %5; font-weight: bold; font-size: %10px; }"
+        "QLabel[wkRole='headerRight'] { color: %6; font-size: %11px; }"
+        "QLabel[wkRole='keyBadge'] { background-color: %7; color: %5; border: 1px solid %3; border-radius: 5px; padding: 2px 8px; font-weight: bold; font-family: monospace; }"
+        "QLabel[wkRole='arrow'] { color: %6; font-weight: bold; }"
         "QLabel[wkRole='groupDesc'] { color: %8; font-weight: bold; }"
-        "QLabel[wkRole='muted'] { color: %6; }"
-    ).arg(bg, fg, border_col, QString::number(pt_px), accent_col, muted_col, card_bg, group_col));
+        "QLabel[wkRole='cmdMuted'] { color: %6; font-family: monospace; font-size: %11px; }"
+        "QLabel[wkRole='muted'] { color: %6; font-size: %11px; }"
+    ).arg(bg, fg, badge_border, QString::number(pt_px), accent_col, muted_col, badge_bg, group_col, row_bg, QString::number(pt_px + 1), QString::number(std::max(11, pt_px - 2))));
 
     if (header_bar) {
-        header_bar->setStyleSheet(QString("background: transparent; border-bottom: 1px solid %1;").arg(border_col));
+        header_bar->setStyleSheet(QString("background: transparent; border-bottom: 1px solid %1;").arg(divider_col));
     }
     if (header_left) {
-        header_left->setStyleSheet(QString("color: %1; background: transparent; font-weight: bold; font-size: %2px;").arg(accent_col, QString::number(pt_px)));
+        header_left->setStyleSheet(QString("color: %1; background: transparent; font-weight: bold; font-size: %2px;").arg(accent_col, QString::number(pt_px + 1)));
     }
     if (header_right) {
-        header_right->setStyleSheet(QString("color: %1; background: transparent; font-size: %2px;").arg(muted_col, QString::number(pt_px)));
+        header_right->setStyleSheet(QString("color: %1; background: transparent; font-size: %2px;").arg(muted_col, QString::number(std::max(11, pt_px - 2))));
     }
     if (overflow_label) {
-        overflow_label->setStyleSheet(QString("color: %1; background: transparent; font-size: %2px;").arg(muted_col, QString::number(pt_px)));
+        overflow_label->setStyleSheet(QString("color: %1; background: transparent; font-size: %2px;").arg(muted_col, QString::number(std::max(11, pt_px - 2))));
     }
 }
 
@@ -2263,18 +2303,18 @@ void WhichKeyWidget::set_entries(const QString& prefix_label,
         return;
     }
 
-    const int safe_w = std::max(300, available_width);
-    const int safe_h = std::max(140, available_height);
-    int cols = std::clamp(safe_w / 320, 1, 4);
+    const int safe_w = std::max(320, available_width);
+    const int safe_h = std::max(160, available_height);
+    int cols = std::clamp(safe_w / 340, 1, 3);
     cols = std::min<int>(cols, static_cast<int>(entries.size()));
     cols = std::max(1, cols);
 
-    const int row_height_est = 28;
-    const int max_rows = std::max(1, (safe_h - 56) / row_height_est);
+    const int row_height_est = 34;
+    const int max_rows = std::max(1, (safe_h - 68) / row_height_est);
     const int max_visible = std::min<int>(static_cast<int>(entries.size()), cols * max_rows);
     const int rows = std::max(1, (max_visible + cols - 1) / cols);
 
-    const int col_text_budget = std::max(120, (safe_w - 36 - cols * 72) / cols);
+    const int col_text_budget = std::max(140, (safe_w - 64 - cols * 96) / cols);
 
     for (int idx = 0; idx < max_visible; ++idx) {
         const WhichKeyEntry& e = entries[static_cast<size_t>(idx)];
@@ -2282,23 +2322,24 @@ void WhichKeyWidget::set_entries(const QString& prefix_label,
         int row = idx % rows;
 
         QWidget* cell = new QWidget(grid_container);
+        cell->setAttribute(Qt::WA_StyledBackground, true);
+        cell->setProperty("wkCell", true);
         QHBoxLayout* cell_layout = new QHBoxLayout(cell);
-        cell_layout->setContentsMargins(0, 1, 0, 1);
-        cell_layout->setSpacing(6);
+        cell_layout->setContentsMargins(8, 5, 10, 5);
+        cell_layout->setSpacing(8);
 
         QLabel* key_lbl = new QLabel(QString::fromStdString(e.key), cell);
+        key_lbl->setAttribute(Qt::WA_StyledBackground, true);
         key_lbl->setProperty("wkRole", "keyBadge");
         key_lbl->setAlignment(Qt::AlignCenter);
-        key_lbl->setMinimumWidth(28);
+        key_lbl->setMinimumWidth(32);
         key_lbl->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
 
+        QLabel* arrow_lbl = new QLabel(QString::fromUtf8("\u2192"), cell);
+        arrow_lbl->setProperty("wkRole", "arrow");
+        arrow_lbl->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+
         QString desc_qstr = QString::fromStdString(e.description);
-        if (!e.is_group && !e.command_name.empty()) {
-            QString cmd_qstr = QString::fromStdString(e.command_name);
-            if (desc_qstr.compare(cmd_qstr, Qt::CaseInsensitive) != 0 && desc_qstr.size() < 46) {
-                desc_qstr = QString("%1  [%2]").arg(desc_qstr, cmd_qstr);
-            }
-        }
         QFontMetrics fm(font());
         QString elided = fm.elidedText(desc_qstr, Qt::ElideRight, col_text_budget);
         QLabel* desc_lbl = new QLabel(elided, cell);
@@ -2306,7 +2347,18 @@ void WhichKeyWidget::set_entries(const QString& prefix_label,
         desc_lbl->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 
         cell_layout->addWidget(key_lbl);
+        cell_layout->addWidget(arrow_lbl);
         cell_layout->addWidget(desc_lbl, 1);
+
+        if (!e.is_group && !e.command_name.empty()) {
+            QString cmd_qstr = QString::fromStdString(e.command_name);
+            if (desc_qstr.compare(cmd_qstr, Qt::CaseInsensitive) != 0 && col_text_budget > 220) {
+                QLabel* cmd_lbl = new QLabel(cmd_qstr, cell);
+                cmd_lbl->setProperty("wkRole", "cmdMuted");
+                cmd_lbl->setSizePolicy(QSizePolicy::Fixed, QSizePolicy::Fixed);
+                cell_layout->addWidget(cmd_lbl);
+            }
+        }
         grid_layout->addWidget(cell, row, col);
     }
 
