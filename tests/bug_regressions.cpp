@@ -1402,6 +1402,37 @@ static void test_new_features_m1_m6() {
         filter.setFilterCustom("Vulkan");
         CHECK(filter.rowCount() == 2, "Combined text filter 'Vulkan' should match highlight + bookmark");
     }
+
+    // 7. Segmented statusbar height and snapshot equality invariants.
+    {
+        CHECK(get_status_bar_height() >= 24, "Default status bar height should fit lualine segments cleanly");
+        StatusBarSnapshot s1;
+        s1.has_document = true;
+        s1.current_page = 3;
+        s1.num_pages = 12;
+        s1.zoom_percent = 125;
+        s1.split_active = true;
+        s1.split_pane_num = 1;
+        s1.time_text = "23:45";
+        s1.num_highlights = 4;
+        s1.num_bookmarks = 2;
+        s1.num_portals = 1;
+        StatusBarSnapshot s2 = s1;
+        CHECK(s1 == s2, "StatusBarSnapshot equality should skip redundant redraws");
+        s2.split_sync = true;
+        CHECK(!(s1 == s2), "StatusBarSnapshot equality must detect split_sync transitions");
+        s2 = s1;
+        s2.time_text = "23:46";
+        CHECK(!(s1 == s2), "StatusBarSnapshot equality must detect clock minute transitions");
+        s2 = s1;
+        s2.visual_mode = true;
+        s2.visual_kind = 1;
+        CHECK(!(s1 == s2), "StatusBarSnapshot equality must detect VISUAL/V-WORD mode transitions");
+        s2 = s1;
+        s2.pending_keys = "g";
+        s2.pending_input = true;
+        CHECK(!(s1 == s2), "StatusBarSnapshot equality must detect pending prefix key transitions");
+    }
 }
 
 int main(int argc, char** argv) {

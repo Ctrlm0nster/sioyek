@@ -305,6 +305,9 @@ public:
     void toggle_highlight_words();
     void set_highlight_words(std::vector<DocumentRect>& rects);
     void set_should_highlight_words(bool should_highlight);
+    bool is_showing_numbers() const { return should_show_numbers; }
+    bool is_highlighting_words() const { return should_highlight_words; }
+    bool is_highlighting_links() const { return should_highlight_links; }
     std::vector<DocumentRect> get_highlight_word_rects();
 
     bool on_vertical_scroll();

@@ -2384,3 +2384,310 @@ void WhichKeyWidget::set_entries(const QString& prefix_label,
         setMaximumHeight(QWIDGETSIZE_MAX);
     }
 }
+
+StatusBarWidget::StatusBarWidget(QWidget* parent)
+    : QWidget(parent) {
+    setAttribute(Qt::WA_StyledBackground, false);
+    apply_theme_stylesheet();
+}
+
+void StatusBarWidget::apply_theme_stylesheet() {
+    int px = (STATUS_BAR_FONT_SIZE > 0) ? std::clamp(STATUS_BAR_FONT_SIZE, 10, 24) : 13;
+    QString font_family = QString::fromStdWString(UI_FONT_FACE_NAME);
+    bar_font = QFont(font_family.isEmpty() ? QString("monospace") : font_family);
+    bar_font.setPixelSize(px);
+    setFont(bar_font);
+    update();
+}
+
+void StatusBarWidget::set_custom_strings(const QString& left_text, const QString& right_text) {
+    if (custom_mode && left_text == last_custom_left && right_text == last_custom_right) {
+        return;
+    }
+    custom_mode = true;
+    last_custom_left = left_text;
+    last_custom_right = right_text;
+    update();
+}
+
+void StatusBarWidget::set_snapshot(const StatusBarSnapshot& snap) {
+    if (!custom_mode && snap == last_snapshot) {
+        return;
+    }
+    custom_mode = false;
+    last_snapshot = snap;
+    update();
+}
+
+void StatusBarWidget::paintEvent(QPaintEvent* event) {
+    (void)event;
+    const int w = width();
+    const int h = height();
+    if (w <= 0 || h <= 0) return;
+
+    QPainter p(this);
+    p.setRenderHint(QPainter::Antialiasing, true);
+    p.setFont(bar_font);
+    const QFontMetrics fm(bar_font);
+    QFont bold_font = bar_font;
+    bold_font.setBold(true);
+    const QFontMetrics bfm(bold_font);
+
+    QColor user_bg(static_cast<int>(std::clamp(STATUS_BAR_COLOR[0], 0.0f, 1.0f) * 255),
+                   static_cast<int>(std::clamp(STATUS_BAR_COLOR[1], 0.0f, 1.0f) * 255),
+                   static_cast<int>(std::clamp(STATUS_BAR_COLOR[2], 0.0f, 1.0f) * 255));
+    const bool is_default_black = (user_bg.red() < 16 && user_bg.green() < 16 && user_bg.blue() < 16);
+    const bool dark_bg = user_bg.lightness() < 128;
+
+    const QColor c_bg = is_default_black ? QColor("#1a1b26") : user_bg;
+    const QColor c_sec_b = is_default_black ? QColor("#292e42")
+        : (dark_bg ? user_bg.lighter(135) : user_bg.darker(112));
+    const QColor c_fg = is_default_black ? QColor("#c0caf5")
+        : QColor(static_cast<int>(std::clamp(STATUS_BAR_TEXT_COLOR[0], 0.0f, 1.0f) * 255),
+                 static_cast<int>(std::clamp(STATUS_BAR_TEXT_COLOR[1], 0.0f, 1.0f) * 255),
+                 static_cast<int>(std::clamp(STATUS_BAR_TEXT_COLOR[2], 0.0f, 1.0f) * 255));
+    const QColor c_muted = dark_bg ? QColor("#7880a4") : QColor("#565f89");
+    const QColor c_mode_fg = QColor("#15161e");
+
+    p.fillRect(rect(), c_bg);
+
+    if (custom_mode) {
+        p.setPen(c_fg);
+        int right_w = 0;
+        if (!last_custom_right.isEmpty()) {
+            right_w = std::min(w / 2, fm.horizontalAdvance(last_custom_right) + 20);
+            p.drawText(QRect(w - right_w, 0, right_w - 8, h), Qt::AlignRight | Qt::AlignVCenter, last_custom_right);
+        }
+        int left_avail = std::max(40, w - right_w - 16);
+        QString elided_left = fm.elidedText(last_custom_left, Qt::ElideRight, left_avail);
+        p.drawText(QRect(8, 0, left_avail, h), Qt::AlignLeft | Qt::AlignVCenter, elided_left);
+        return;
+    }
+
+    const auto& s = last_snapshot;
+    const int slant = std::clamp(h / 3, 6, 11);
+
+    // Determine Neovim-like mode label & lualine accent color
+    QString mode_text = "NORMAL";
+    QColor c_accent("#7aa2f7");
+    if (s.typing_mode) {
+        mode_text = "TYPING";
+        c_accent = QColor("#9ece6a");
+    }
+    else if (s.is_searching) {
+        mode_text = "SEARCH";
+        c_accent = QColor("#9ece6a");
+    }
+    else if (s.visual_mode) {
+        mode_text = (s.visual_kind == 1) ? "V-WORD"
+            : ((s.visual_kind == 2) ? "V-LINE" : "VISUAL");
+        c_accent = QColor("#bb9af7");
+    }
+    else if (s.rect_select_mode || s.point_select_mode) {
+        mode_text = "SELECT";
+        c_accent = QColor("#e0af68");
+    }
+    else if (s.grid_mode) {
+        mode_text = "GRID";
+        c_accent = QColor("#7dcfff");
+    }
+    else if (s.hint_mode) {
+        mode_text = "HINT";
+        c_accent = QColor("#7dcfff");
+    }
+    else if (s.is_linking || s.is_editing_link) {
+        mode_text = s.is_editing_link ? "EDIT" : "LINK";
+        c_accent = QColor("#e0af68");
+    }
+    else if (!s.brush_tag.isEmpty()) {
+        mode_text = "DRAW";
+        c_accent = QColor("#f7768e");
+    }
+    else if (s.presentation_mode) {
+        mode_text = "PRESENT";
+        c_accent = QColor("#bb9af7");
+    }
+    else if (s.visual_scroll_mode) {
+        mode_text = "RULER";
+        c_accent = QColor("#e0af68");
+    }
+    else if (s.mouse_drag_mode) {
+        mode_text = "DRAG";
+        c_accent = QColor("#2ac3de");
+    }
+    else if (s.pending_input) {
+        mode_text = "PENDING";
+        c_accent = QColor("#e0af68");
+    }
+    else if (s.split_active) {
+        mode_text = s.split_sync ? "SPLIT*" : "SPLIT";
+        c_accent = QColor("#7dcfff");
+    }
+
+    auto draw_right_block = [&](int x_start, int body_w, const QColor& fill_col, const QColor& next_col) -> int {
+        QPolygon poly;
+        poly << QPoint(x_start, 0)
+             << QPoint(x_start + body_w, 0)
+             << QPoint(x_start + body_w + slant, h / 2)
+             << QPoint(x_start + body_w, h)
+             << QPoint(x_start, h);
+        p.setPen(Qt::NoPen);
+        p.setBrush(fill_col);
+        p.drawPolygon(poly);
+        Q_UNUSED(next_col);
+        return x_start + body_w + slant;
+    };
+
+    auto draw_left_block = [&](int x_end, int body_w, const QColor& fill_col) -> int {
+        int x_body_start = x_end - body_w;
+        QPolygon poly;
+        poly << QPoint(x_body_start, 0)
+             << QPoint(x_end, 0)
+             << QPoint(x_end, h)
+             << QPoint(x_body_start, h)
+             << QPoint(x_body_start - slant, h / 2);
+        p.setPen(Qt::NoPen);
+        p.setBrush(fill_col);
+        p.drawPolygon(poly);
+        return x_body_start - slant;
+    };
+
+    // --- Section Z (far right: page/total) & Section Y (zoom · progress % · time) ---
+    QString sec_z_text = s.has_document
+        ? QString("%1/%2").arg(s.current_page + 1).arg(s.num_pages)
+        : QString("0/0");
+    if (s.has_document && !s.page_label.isEmpty() && s.page_label != QString::number(s.current_page + 1)) {
+        sec_z_text = QString("%1 [%2]/%3").arg(s.current_page + 1).arg(s.page_label).arg(s.num_pages);
+    }
+
+    QStringList y_parts;
+    if (s.has_document) {
+        int pct = (s.num_pages > 0) ? ((s.current_page + 1) * 100 / s.num_pages) : 0;
+        y_parts << QString("%1%").arg(s.zoom_percent)
+                << QString("%1%").arg(pct);
+    }
+    if (!s.time_text.isEmpty()) {
+        y_parts << s.time_text;
+    }
+    QString sec_y_text = y_parts.isEmpty() ? QString("--") : y_parts.join(" \u2502 ");
+
+    const int z_body_w = bfm.horizontalAdvance(sec_z_text) + 18;
+    const int y_body_w = fm.horizontalAdvance(sec_y_text) + 18 + slant;
+
+    // Paint Section Y first so Z overlays cleanly from the right
+    int y_right_edge = w - z_body_w;
+    int left_of_y = draw_left_block(y_right_edge, y_body_w, c_sec_b);
+    int left_of_z = draw_left_block(w, z_body_w, c_accent);
+
+    p.setFont(bold_font);
+    p.setPen(c_mode_fg);
+    p.drawText(QRect(left_of_z + slant, 0, z_body_w, h), Qt::AlignCenter, sec_z_text);
+
+    p.setFont(bar_font);
+    p.setPen(c_fg);
+    p.drawText(QRect(left_of_y + slant, 0, y_body_w - slant, h), Qt::AlignCenter, sec_y_text);
+
+    // --- Section A (far left: Mode badge) ---
+    const int a_body_w = bfm.horizontalAdvance(mode_text) + 18;
+    // Compute Section B (filename / branch-style pill) width first to paint B under A cleanly
+    QString b_text = s.has_document ? s.doc_name : QString("No Document");
+    if (b_text.isEmpty() && s.has_document) b_text = "document";
+    const int max_b_w = std::max(80, w / 4);
+    b_text = fm.elidedText(b_text, Qt::ElideMiddle, max_b_w - 20);
+    const int b_body_w = fm.horizontalAdvance(b_text) + 18;
+
+    int x_after_b = draw_right_block(a_body_w, b_body_w + slant, c_sec_b, c_bg);
+    draw_right_block(0, a_body_w, c_accent, c_sec_b);
+
+    p.setFont(bold_font);
+    p.setPen(c_mode_fg);
+    p.drawText(QRect(0, 0, a_body_w, h), Qt::AlignCenter, mode_text);
+
+    p.setFont(bar_font);
+    p.setPen(c_fg);
+    p.drawText(QRect(a_body_w + slant + 4, 0, b_body_w - 4, h), Qt::AlignCenter, b_text);
+
+    // --- Right Section X (live showcmd prefix/count + active pane + history + view flags) ---
+    int x_w = 0;
+    int x_right_cursor = left_of_y - 8;
+    if (!s.pending_keys.isEmpty() && (x_right_cursor - x_after_b) > 80) {
+        QString key_badge = s.pending_input ? (s.pending_keys + "-") : s.pending_keys;
+        int kw = bfm.horizontalAdvance(key_badge) + 8;
+        p.setFont(bold_font);
+        p.setPen(QColor("#e0af68"));
+        p.drawText(QRect(x_right_cursor - kw, 0, kw, h), Qt::AlignRight | Qt::AlignVCenter, key_badge);
+        p.setFont(bar_font);
+        x_w += kw + 6;
+        x_right_cursor -= (kw + 6);
+    }
+
+    QStringList x_parts;
+    if (s.split_active && s.split_pane_num > 0) x_parts << QString("P%1").arg(s.split_pane_num);
+    if (s.history_total > 1) x_parts << QString("@%1/%2").arg(s.history_pos).arg(s.history_total);
+    if (!s.color_mode_tag.isEmpty()) x_parts << s.color_mode_tag;
+    if (s.column_mode) x_parts << QString("COL %1").arg(s.column_index + 1);
+    if (s.two_page_mode) x_parts << "2P";
+    if (s.smooth_scroll) x_parts << "smooth";
+    if (!s.brush_tag.isEmpty()) x_parts << s.brush_tag;
+    if (s.synctex_mode) x_parts << "synctex";
+    if (s.horizontal_scroll_locked) x_parts << "lock";
+    if (s.has_close_portal) x_parts << "portal";
+
+    QString x_text = x_parts.join(" \u2502 ");
+    if (!x_text.isEmpty() && (x_right_cursor - x_after_b) > 120) {
+        int avail_x = (x_right_cursor - x_after_b) / 2;
+        int need_x = std::min(avail_x, fm.horizontalAdvance(x_text) + 8);
+        QString elided_x = fm.elidedText(x_text, Qt::ElideLeft, need_x);
+        p.setPen(c_muted);
+        p.drawText(QRect(x_right_cursor - need_x, 0, need_x, h), Qt::AlignRight | Qt::AlignVCenter, elided_x);
+        x_w += need_x + 8;
+    }
+
+    // --- Center Section C (Neovim-style annotation diagnostics + chapter / search / messages) ---
+    int c_start = x_after_b + 10;
+    if (s.has_document && (left_of_y - x_w - c_start) > 160) {
+        struct DiagItem { QString label; QColor color; };
+        std::vector<DiagItem> diags;
+        if (s.num_highlights > 0) diags.push_back({QString("H:%1").arg(s.num_highlights), QColor("#9ece6a")});
+        if (s.num_bookmarks > 0) diags.push_back({QString("B:%1").arg(s.num_bookmarks), QColor("#7aa2f7")});
+        if (s.num_portals > 0) diags.push_back({QString("P:%1").arg(s.num_portals), QColor("#bb9af7")});
+
+        if (!diags.empty()) {
+            for (const auto& d_item : diags) {
+                int dw = fm.horizontalAdvance(d_item.label);
+                if (c_start + dw + 24 >= left_of_y - x_w) break;
+                p.setPen(dark_bg ? d_item.color : d_item.color.darker(140));
+                p.drawText(QRect(c_start, 0, dw, h), Qt::AlignLeft | Qt::AlignVCenter, d_item.label);
+                c_start += dw + 8;
+            }
+            p.setPen(c_muted);
+            p.drawText(QRect(c_start - 2, 0, 10, h), Qt::AlignCenter, "\u2502");
+            c_start += 12;
+        }
+    }
+
+    int c_avail = std::max(0, left_of_y - x_w - c_start - 10);
+    if (c_avail > 24) {
+        QStringList c_parts;
+        if (s.is_searching) {
+            QString st = QString("Match %1/%2").arg(s.search_index).arg(s.search_total);
+            if (s.search_progress_pct >= 0 && s.search_progress_pct < 100) {
+                st += QString(" (%1%)").arg(s.search_progress_pct);
+            }
+            c_parts << st;
+        }
+        if (s.is_indexing) c_parts << "indexing...";
+        if (!s.network_tag.isEmpty()) c_parts << s.network_tag.toLower();
+        if (!s.preview_tag.isEmpty()) c_parts << s.preview_tag;
+        if (!s.custom_message.isEmpty()) c_parts << s.custom_message;
+        if (!s.selected_highlight_note.isEmpty()) c_parts << s.selected_highlight_note;
+        if (!s.context_title.isEmpty()) c_parts << s.context_title;
+
+        QString c_text = c_parts.join("  \u203a  ");
+        if (!c_text.isEmpty()) {
+            QString elided_c = fm.elidedText(c_text, Qt::ElideRight, c_avail);
+            p.setPen(c_muted);
+            p.drawText(QRect(c_start, 0, c_avail, h), Qt::AlignLeft | Qt::AlignVCenter, elided_c);
+        }
+    }
+}

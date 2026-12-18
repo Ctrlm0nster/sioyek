@@ -1098,6 +1098,78 @@ private:
     void clear_grid();
 };
 
+struct StatusBarSnapshot {
+    bool has_document = false;
+    int current_page = 0;
+    int num_pages = 0;
+    QString page_label;
+    QString doc_name;
+    QString context_title;
+    QString time_text;
+    int zoom_percent = 100;
+    bool is_searching = false;
+    int search_index = 0;
+    int search_total = 0;
+    int search_progress_pct = -1;
+    bool is_indexing = false;
+    bool is_linking = false;
+    bool is_editing_link = false;
+    bool has_close_portal = false;
+    bool synctex_mode = false;
+    bool mouse_drag_mode = false;
+    bool presentation_mode = false;
+    bool visual_scroll_mode = false;
+    bool horizontal_scroll_locked = false;
+    bool two_page_mode = false;
+    bool column_mode = false;
+    int column_index = 0;
+    bool split_active = false;
+    bool split_sync = false;
+    int split_pane_num = 0;
+    bool visual_mode = false;
+    int visual_kind = 0; // 0: char/VISUAL, 1: word/V-WORD, 2: line/V-LINE
+    bool rect_select_mode = false;
+    bool point_select_mode = false;
+    bool grid_mode = false;
+    bool typing_mode = false;
+    bool hint_mode = false;
+    bool pending_input = false;
+    bool smooth_scroll = false;
+    QString pending_keys;
+    int num_highlights = 0;
+    int num_bookmarks = 0;
+    int num_portals = 0;
+    int history_pos = 0;
+    int history_total = 0;
+    QString color_mode_tag;
+    QString brush_tag;
+    QString network_tag;
+    QString preview_tag;
+    QString custom_message;
+    QString selected_highlight_note;
+
+    bool operator==(const StatusBarSnapshot& other) const = default;
+};
+
+class StatusBarWidget : public QWidget {
+    Q_OBJECT
+public:
+    explicit StatusBarWidget(QWidget* parent = nullptr);
+    void set_snapshot(const StatusBarSnapshot& snap);
+    void set_custom_strings(const QString& left_text, const QString& right_text);
+    void apply_theme_stylesheet();
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    bool custom_mode = false;
+    StatusBarSnapshot last_snapshot;
+    QString last_custom_left;
+    QString last_custom_right;
+    QFont bar_font;
+};
+
 //QWidget* color3_configurator_ui(MainWidget* main_widget, void* location);
 //QWidget* color4_configurator_ui(MainWidget* main_widget, void* location);
 

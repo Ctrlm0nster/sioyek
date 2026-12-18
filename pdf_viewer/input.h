@@ -219,6 +219,7 @@ public:
     std::unordered_map<std::string, std::vector<std::string>> get_command_key_mappings() const;
     std::unordered_map<std::string, std::vector<std::string>> get_commands_with_current_prefix() const;
     std::string get_current_prefix_string() const;
+    const std::string& get_number_stack() const { return number_stack; }
     std::vector<WhichKeyEntry> get_which_key_entries() const;
     void reset_prefix();
     bool is_on_final_or_root_node() const;

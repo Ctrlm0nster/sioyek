@@ -939,25 +939,8 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     QFont label_font = QFont(get_status_font_face_name());
     label_font.setStyleHint(QFont::TypeWriter);
 
-    status_label = new QWidget(this);
-    status_label->setFont(label_font);
-    status_label->setStyleSheet(get_status_stylesheet());
-
-    status_label_left = new QLabel();
-    status_label_left->setStyleSheet(get_status_stylesheet());
-    status_label_left->setFont(label_font);
-
-    status_label_right = new QLabel();
-    status_label_right->setStyleSheet(get_status_stylesheet());
-    status_label_right->setFont(label_font);
-
-    QHBoxLayout* status_label_layout = new QHBoxLayout();
-    status_label_layout->setContentsMargins(0, 0, 0, 0);
-
-    status_label_layout->addWidget(status_label_left, 1);
-    status_label_layout->addWidget(status_label_right);
-
-    status_label->setLayout(status_label_layout);
+    status_bar_widget = new StatusBarWidget(this);
+    status_label = status_bar_widget;
 
     render_widget->stackUnder(status_label);
 
@@ -1050,6 +1033,13 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     // todo: make interval time configurable
     validation_interval_timer = new QTimer(this);
     validation_interval_timer->setInterval(INTERVAL_TIME);
+    status_clock_timer = new QTimer(this);
+    status_clock_timer->setSingleShot(true);
+    connect(status_clock_timer, &QTimer::timeout, this, [this]() {
+        validate_ui();
+        schedule_status_clock_tick();
+    });
+    schedule_status_clock_tick();
     doc_file_watcher = new QFileSystemWatcher(this);
     connect(doc_file_watcher, &QFileSystemWatcher::fileChanged, this, [this](const QString& path) {
         if (path == watched_doc_file) {
@@ -1675,6 +1665,32 @@ std::wstring MainWidget::get_status_string(bool is_right) {
     status_string.replace("%{custom_message}", "");
     status_string.replace("%{search_progress}", "");
     status_string.replace("%{download}", "");
+    if (status_string.indexOf("%{zoom}") != -1 && main_document_view) {
+        status_string.replace("%{zoom}", QString("%1%").arg(static_cast<int>(std::round(main_document_view->get_zoom_level() * 100.0f))));
+    }
+    if (status_string.indexOf("%{progress}") != -1 && main_document_view && main_document_view->get_document()) {
+        int np = main_document_view->get_document()->num_pages();
+        int pct = np > 0 ? ((get_current_page_number() + 1) * 100 / np) : 0;
+        status_string.replace("%{progress}", QString("%1%").arg(pct));
+    }
+    if (status_string.indexOf("%{split_state}") != -1) {
+        status_string.replace("%{split_state}", is_split_active() ? (split_sync_enabled ? " [ SPLIT SYNC ]" : " [ SPLIT ]") : "");
+    }
+    if (status_string.indexOf("%{column_mode}") != -1 && main_document_view) {
+        status_string.replace("%{column_mode}", main_document_view->is_column_reading_mode()
+            ? QString(" [ COL %1 ]").arg(main_document_view->get_current_column_index() + 1) : "");
+    }
+    if (status_string.indexOf("%{two_page_mode}") != -1 && main_document_view) {
+        status_string.replace("%{two_page_mode}", main_document_view->is_two_page_mode() ? " [ 2-PAGE ]" : "");
+    }
+    if (status_string.indexOf("%{color_mode}") != -1 && render_widget) {
+        auto cm = render_widget->get_current_color_mode();
+        status_string.replace("%{color_mode}", cm == PdfViewWidget::ColorPalette::Dark ? " [ DARK ]"
+            : (cm == PdfViewWidget::ColorPalette::Custom ? " [ CUSTOM ]" : ""));
+    }
+    if (status_string.indexOf("%{time}") != -1) {
+        status_string.replace("%{time}", QTime::currentTime().toString("HH:mm"));
+    }
     status_string.replace("\n", " ");
     status_string.replace("\r", "");
 
@@ -1966,14 +1982,185 @@ void MainWidget::validate_render() {
     }
 }
 
-void MainWidget::validate_ui() {
-    QString left_text = QString::fromStdWString(get_status_string(false));
-    if (status_label_left->text() != left_text) {
-        status_label_left->setText(left_text);
+void MainWidget::schedule_status_clock_tick() {
+    if (!status_clock_timer) return;
+    QTime now = QTime::currentTime();
+    int ms_until_next_min = ((60 - now.second()) * 1000) - now.msec() + 50;
+    status_clock_timer->start(std::max(1000, ms_until_next_min));
+}
+
+StatusBarSnapshot MainWidget::build_status_bar_snapshot() {
+    StatusBarSnapshot snap;
+    snap.time_text = QTime::currentTime().toString("HH:mm");
+
+    if (input_handler) {
+        QString keys;
+        const std::string& num_stack = input_handler->get_number_stack();
+        if (!num_stack.empty()) {
+            keys += QString::fromStdString(num_stack);
+        }
+        std::string prefix = input_handler->get_current_prefix_string();
+        if (!prefix.empty()) {
+            keys += QString::fromStdString(prefix);
+            snap.pending_input = true;
+        }
+        snap.pending_keys = keys;
     }
-    QString right_text = QString::fromStdWString(get_status_string(true));
-    if (status_label_right->text() != right_text) {
-        status_label_right->setText(right_text);
+    if (is_waiting_for_symbol()) {
+        snap.pending_input = true;
+    }
+
+    if (!main_document_view || !main_document_view->get_document()) {
+        snap.has_document = false;
+        return snap;
+    }
+
+    Document* d = main_document_view->get_document();
+    snap.has_document = true;
+    snap.current_page = std::max(0, get_current_page_number());
+    snap.num_pages = d->num_pages();
+    snap.page_label = QString::fromStdWString(get_current_page_label());
+
+    if (auto fn = Path(d->get_path()).filename(); fn.has_value()) {
+        snap.doc_name = QString::fromStdWString(fn.value());
+    }
+    std::wstring chapter = main_document_view->get_current_chapter_name();
+    if (!chapter.empty()) {
+        snap.context_title = QString::fromStdWString(chapter).simplified();
+    }
+
+    snap.zoom_percent = std::max(1, static_cast<int>(std::round(main_document_view->get_zoom_level() * 100.0f)));
+
+    float prog = -1.0f;
+    if (render_widget && render_widget->get_is_searching(&prog)) {
+        snap.is_searching = true;
+        snap.search_total = render_widget->get_num_search_results();
+        snap.search_index = snap.search_total > 0 ? render_widget->get_current_search_result_index() + 1 : 0;
+        if (prog >= 0.0f) {
+            snap.search_progress_pct = static_cast<int>(std::round(prog * 100.0f));
+        }
+    }
+
+    snap.is_indexing = d->get_is_indexing();
+    snap.is_linking = is_pending_link_source_filled();
+    snap.is_editing_link = portal_to_edit.has_value();
+    if (SHOW_CLOSE_PORTAL_IN_STATUSBAR && get_target_portal(true).has_value()) {
+        snap.has_close_portal = true;
+    }
+
+    if (render_widget && render_widget->get_overview_page() && index_into_candidates >= 0 && smart_view_candidates.size() > 1) {
+        snap.preview_tag = QString("Preview %1/%2").arg(index_into_candidates + 1).arg(smart_view_candidates.size());
+    }
+
+    bool is_downloading = false;
+    if (is_network_manager_running(&is_downloading)) {
+        snap.network_tag = is_downloading ? "DOWNLOADING" : "SEARCHING NET";
+    }
+
+    snap.synctex_mode = synctex_mode;
+    snap.mouse_drag_mode = mouse_drag_mode;
+    snap.presentation_mode = main_document_view->is_presentation_mode();
+    snap.visual_scroll_mode = visual_scroll_mode;
+    snap.horizontal_scroll_locked = horizontal_scroll_locked;
+    snap.two_page_mode = main_document_view->is_two_page_mode();
+    snap.column_mode = main_document_view->is_column_reading_mode();
+    snap.column_index = main_document_view->get_current_column_index();
+    snap.split_active = is_split_active();
+    snap.split_sync = split_sync_enabled;
+    if (snap.split_active && view_splitter && render_widget) {
+        int pane_idx = view_splitter->indexOf(render_widget);
+        snap.split_pane_num = (pane_idx >= 0) ? (pane_idx + 1) : 1;
+    }
+
+    snap.visual_mode = is_selecting || !main_document_view->selected_character_rects.empty();
+    if (snap.visual_mode) {
+        if (selection_mode == SelectionMode::Word) {
+            snap.visual_kind = 1;
+        }
+        else if (selection_mode == SelectionMode::Line) {
+            snap.visual_kind = 2;
+        }
+        else {
+            snap.visual_kind = 0;
+        }
+    }
+    snap.rect_select_mode = rect_select_mode;
+    snap.point_select_mode = point_select_mode;
+    snap.typing_mode = typing_location.has_value();
+    snap.smooth_scroll = smooth_scroll_mode;
+    if (render_widget) {
+        snap.grid_mode = render_widget->is_thumbnail_grid_active();
+        snap.hint_mode = render_widget->is_showing_numbers() || render_widget->is_highlighting_words();
+    }
+
+    snap.num_highlights = static_cast<int>(d->get_highlights().size());
+    snap.num_bookmarks = static_cast<int>(d->get_bookmarks().size());
+    snap.num_portals = static_cast<int>(d->get_portals().size());
+    snap.history_total = static_cast<int>(history.size());
+    if (snap.history_total > 0) {
+        snap.history_pos = std::clamp(current_history_index + 1, 1, snap.history_total);
+    }
+
+    if (render_widget) {
+        auto cm = render_widget->get_current_color_mode();
+        if (cm == PdfViewWidget::ColorPalette::Dark) {
+            snap.color_mode_tag = "DARK";
+        }
+        else if (cm == PdfViewWidget::ColorPalette::Custom) {
+            snap.color_mode_tag = "CUSTOM";
+        }
+    }
+
+    if (freehand_drawing_mode == DrawingMode::Drawing) {
+        snap.brush_tag = QString("pen:%1").arg(current_freehand_type);
+    }
+    else if (freehand_drawing_mode == DrawingMode::PenDrawing) {
+        snap.brush_tag = QString("stylus:%1").arg(current_freehand_type);
+    }
+    else if (is_select_highlight_mode) {
+        snap.brush_tag = QString("hl:%1").arg(select_highlight_type);
+    }
+
+    if (rect_select_mode) {
+        snap.custom_message = "Select box";
+    }
+    else if (point_select_mode) {
+        snap.custom_message = "Select point";
+    }
+    else if (!custom_status_message.empty()) {
+        snap.custom_message = QString::fromStdWString(custom_status_message);
+    }
+
+    if (selected_highlight_index != -1) {
+        Highlight hl = main_document_view->get_highlight_with_index(selected_highlight_index);
+        if (!hl.text_annot.empty()) {
+            snap.selected_highlight_note = QString::fromStdWString(hl.text_annot).simplified();
+        }
+    }
+
+    return snap;
+}
+
+void MainWidget::validate_ui() {
+    if (status_label && status_bar_widget) {
+        const bool show_bar = should_show_status_label();
+        if (show_bar && !status_label->isVisible()) {
+            status_label->show();
+        }
+        else if (!show_bar && status_label->isVisible()) {
+            status_label->hide();
+        }
+
+        static const std::wstring default_fmt =
+            L"[ %{current_page} / %{num_pages} ]%{chapter_name}%{search_results}%{search_progress}%{link_status}%{waiting_for_symbol}%{indexing}%{preview_index}%{synctex}%{drag}%{presentation}%{visual_scroll}%{locked_scroll}%{highlight}%{freehand_drawing}%{closest_bookmark}%{close_portal}%{rect_select}%{custom_message}%{download}";
+        if (STATUS_BAR_FORMAT == default_fmt && RIGHT_STATUS_BAR_FORMAT.empty()) {
+            status_bar_widget->set_snapshot(build_status_bar_snapshot());
+        }
+        else {
+            QString left_text = QString::fromStdWString(get_status_string(false));
+            QString right_text = QString::fromStdWString(get_status_string(true));
+            status_bar_widget->set_custom_strings(left_text, right_text);
+        }
     }
     update_command_hints_position();
     is_ui_invalidated = false;
@@ -1995,8 +2182,9 @@ void MainWidget::move_document_screens(int num_screens) {
 
 void MainWidget::on_config_file_changed(ConfigManager* new_config) {
 
-    status_label->setStyleSheet(get_status_stylesheet());
-    status_label->setFont(QFont(get_status_font_face_name()));
+    if (status_bar_widget) {
+        status_bar_widget->apply_theme_stylesheet();
+    }
     text_command_line_edit_container->setStyleSheet(get_status_stylesheet());
     text_command_line_edit->setFont(QFont(get_status_font_face_name()));
 
@@ -2503,6 +2691,7 @@ void MainWidget::key_event(bool released, QKeyEvent* kevent, bool is_auto_repeat
         else if (!is_waiting_for_symbol()) {
             hide_command_hints();
         }
+        validate_ui();
 
         if (commands) {
             if (last_performed_command && last_performed_command->is_holdable() && commands->get_name() == last_performed_command->get_name()) {

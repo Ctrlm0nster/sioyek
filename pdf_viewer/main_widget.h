@@ -44,6 +44,8 @@ class QSplitter;
 class QTextToSpeech;
 class AnnotationDrawerWidget;
 class WhichKeyWidget;
+class StatusBarWidget;
+struct StatusBarSnapshot;
 class QStringListModel;
 class QLabel;
 class TouchTextSelectionButtons;
@@ -421,6 +423,7 @@ public:
     // set to be INTERVAL_TIME (which is 200ms at the time of writing this comment), however, it is set to a much
     // lower value when in smooth scroll mode or when user flicks a document in touch mode
     QTimer* validation_interval_timer = nullptr;
+    QTimer* status_clock_timer = nullptr;
     QFileSystemWatcher* doc_file_watcher = nullptr;
     std::wstring watched_doc_path;
     QString watched_doc_file;
@@ -492,8 +495,7 @@ public:
     QLineEdit* text_command_line_edit = nullptr;
     WhichKeyWidget* which_key_widget = nullptr;
     QTimer* which_key_timer = nullptr;
-    QLabel* status_label_left = nullptr;
-    QLabel* status_label_right = nullptr;
+    StatusBarWidget* status_bar_widget = nullptr;
     QWidget* status_label = nullptr;
     int text_suggestion_index = 0;
 
@@ -575,6 +577,8 @@ public:
     void persist(bool persist_drawings = false);
     bool is_pending_link_source_filled();
     std::wstring get_status_string(bool is_right);
+    StatusBarSnapshot build_status_bar_snapshot();
+    void schedule_status_clock_tick();
     void handle_escape();
     bool is_waiting_for_symbol();
     void key_event(bool released, QKeyEvent* kevent, bool is_auto_repeat = false);

@@ -2642,10 +2642,10 @@ void parse_color(std::wstring color_string, float* out_color, int n_components) 
 
 int get_status_bar_height() {
     if (STATUS_BAR_FONT_SIZE > 0) {
-        return STATUS_BAR_FONT_SIZE + 5;
+        return STATUS_BAR_FONT_SIZE + 8;
     }
     else {
-        return 20;
+        return 26;
     }
 }
 
