@@ -1,0 +1,27 @@
+<map id="MainWidget::show_which_key_popup_now" name="MainWidget::show_which_key_popup_now">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,261,192,301"/>
+<area shape="rect" id="Node000002" href="$classInputHandler.html#a5d791da4f8cd5928d83e760e9a419a4b" title=" " alt="" coords="253,5,441,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="104,260,122,218,150,162,189,105,212,78,238,55,246,50,249,54,242,59,216,82,193,108,155,165,127,220,109,262"/>
+<area shape="rect" id="Node000003" href="$classInputHandler.html#a9557e8275b0e4b60f66e88eddf6dc062" title=" " alt="" coords="257,69,437,109"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="110,259,161,191,197,152,238,119,249,113,252,117,242,124,200,156,165,194,115,262"/>
+<area shape="rect" id="Node000006" href="$classMainWidget.html#aa7b04e7b59890b259bf44a19d5253e0b" title=" " alt="" coords="243,133,451,173"/>
+<area shape="poly" id="edge7_Node000001_Node000006" title=" " alt="" coords="123,259,174,221,239,183,255,176,257,181,241,188,177,225,126,263"/>
+<area shape="rect" id="Node000007" href="$classMainWidget.html#abe556d72126e31bb0df16a66c961d533" title=" " alt="" coords="265,197,428,237"/>
+<area shape="poly" id="edge8_Node000001_Node000007" title=" " alt="" coords="176,259,255,238,256,243,178,264"/>
+<area shape="rect" id="Node000008" href="$classInputHandler.html#ab3cba7a3d3b5b948d97cd496b7734605" title=" " alt="" coords="272,261,421,301"/>
+<area shape="poly" id="edge9_Node000001_Node000008" title=" " alt="" coords="192,279,258,279,258,284,192,284"/>
+<area shape="rect" id="Node000009" href="$classPdfViewWidget.html#aad183a4dc1629b2efe31c8380816b09d" title=" " alt="" coords="240,325,453,365"/>
+<area shape="poly" id="edge10_Node000001_Node000009" title=" " alt="" coords="178,299,256,319,255,324,176,304"/>
+<area shape="rect" id="Node000010" href="$classMainWidget.html#a27e366776f5d991161b4e6045847f352" title=" " alt="" coords="259,389,434,429"/>
+<area shape="poly" id="edge11_Node000001_Node000010" title=" " alt="" coords="126,299,177,337,241,375,257,382,255,387,239,380,174,342,123,304"/>
+<area shape="rect" id="Node000011" href="$classWhichKeyWidget.html#a21ba94dd3c8fb6c1df8f84dec6ec2887" title=" " alt="" coords="267,453,427,493"/>
+<area shape="poly" id="edge12_Node000001_Node000011" title=" " alt="" coords="115,300,165,369,200,407,241,439,255,447,253,452,239,444,197,410,161,372,110,303"/>
+<area shape="rect" id="Node000012" href="$classMainWidget.html#af254ff7a8a65b0d3e9f621654ed49aae" title=" " alt="" coords="251,517,443,557"/>
+<area shape="poly" id="edge13_Node000001_Node000012" title=" " alt="" coords="109,300,127,343,155,398,193,455,216,481,242,503,249,508,246,513,238,507,212,484,189,458,150,400,122,345,104,302"/>
+<area shape="rect" id="Node000004" href="$input_8cpp.html#af87404a42948c7c5244e690ac35c3fd2" title=" " alt="" coords="501,29,697,69"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="436,72,487,64,488,70,437,78"/>
+<area shape="rect" id="Node000005" href="$input_8cpp.html#abc9c4ea9d80f358811ae6d1f1d2f80d3" title=" " alt="" coords="508,118,691,143"/>
+<area shape="poly" id="edge5_Node000003_Node000005" title=" " alt="" coords="437,101,508,113,507,118,436,107"/>
+<area shape="poly" id="edge4_Node000004_Node000004" title=" " alt="" coords="553,30,550,20,557,10,574,5,599,3,628,6,644,13,642,18,627,11,599,8,575,10,560,15,555,21,558,28"/>
+<area shape="poly" id="edge6_Node000005_Node000005" title=" " alt="" coords="559,120,550,110,554,100,571,94,599,91,635,95,645,100,649,106,644,109,641,104,633,100,599,97,572,99,558,104,555,109,563,116"/>
+</map>

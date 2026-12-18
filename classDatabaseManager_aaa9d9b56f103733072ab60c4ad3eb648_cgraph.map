@@ -1,0 +1,18 @@
+<map id="DatabaseManager::migrate_version_2_to_3" name="DatabaseManager::migrate_version_2_to_3">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,79,205,119"/>
+<area shape="rect" id="Node000002" href="$database_8cpp.html#ad77f45a9efe658d1de01992ff6d673c4" title=" " alt="" coords="495,29,599,55"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="189,77,253,65,374,51,481,43,481,48,374,56,254,70,190,82"/>
+<area shape="rect" id="Node000004" href="$classDatabaseManager.html#a14543d1b0a9b69b9383d7464454e3960" title=" " alt="" coords="264,79,435,119"/>
+<area shape="poly" id="edge5_Node000001_Node000004" title=" " alt="" coords="206,97,250,97,250,102,206,102"/>
+<area shape="rect" id="Node000006" href="$database_8cpp.html#ae6814a16b7e6969c48d25cb84d67bcc9" title=" " alt="" coords="253,168,445,193"/>
+<area shape="poly" id="edge9_Node000001_Node000006" title=" " alt="" coords="167,117,298,161,296,166,165,122"/>
+<area shape="poly" id="edge2_Node000002_Node000002" title=" " alt="" coords="523,30,518,21,520,11,530,5,547,3,566,6,575,15,571,18,564,11,547,8,532,10,525,15,523,20,527,28"/>
+<area shape="rect" id="Node000003" href="$database_8cpp.html#a180590d0953809bc4de1a9de699e2fe7" title=" " alt="" coords="648,29,729,55"/>
+<area shape="poly" id="edge3_Node000002_Node000003" title=" " alt="" coords="599,39,634,39,634,45,599,45"/>
+<area shape="poly" id="edge4_Node000003_Node000003" title=" " alt="" coords="665,30,660,21,662,11,672,5,689,3,708,6,717,15,713,18,706,11,689,8,674,10,667,15,665,20,669,28"/>
+<area shape="poly" id="edge6_Node000004_Node000002" title=" " alt="" coords="418,77,488,56,490,61,420,82"/>
+<area shape="rect" id="Node000005" href="$database_8cpp.html#a00a323bdb137d2be95edb3baaaf1a17e" title=" " alt="" coords="493,103,600,128"/>
+<area shape="poly" id="edge7_Node000004_Node000005" title=" " alt="" coords="435,104,480,107,479,113,435,109"/>
+<area shape="poly" id="edge8_Node000005_Node000005" title=" " alt="" coords="523,104,518,94,520,85,530,78,547,76,566,80,575,88,571,92,564,84,547,81,532,83,525,88,523,94,527,101"/>
+<area shape="poly" id="edge10_Node000006_Node000006" title=" " alt="" coords="317,169,310,160,313,150,327,144,349,141,376,145,388,154,384,158,374,150,349,147,328,149,317,153,315,159,321,166"/>
+</map>

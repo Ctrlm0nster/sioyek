@@ -1,0 +1,27 @@
+var searchData=
+[
+  ['waits_5fmutex_0',['waits_mutex',['../structJsHostState.html#a01d0da121482da18c06401b11d7003f8',1,'JsHostState']]],
+  ['was_5flast_5fmouse_5fdown_5fin_5fruler_5fnext_5frect_1',['was_last_mouse_down_in_ruler_next_rect',['../classMainWidget.html#a700333ab71a143c61d846db2096db549',1,'MainWidget']]],
+  ['was_5flast_5fmouse_5fdown_5fin_5fruler_5fprev_5frect_2',['was_last_mouse_down_in_ruler_prev_rect',['../classMainWidget.html#af52f2571f1115e94cd15a2de20aea980',1,'MainWidget']]],
+  ['was_5fset_5fto_5fnull_3',['was_set_to_null',['../classDocumentView.html#a6e41de9c5f75147b730387f32868ba94',1,'DocumentView']]],
+  ['watched_5fdoc_5fdir_4',['watched_doc_dir',['../classMainWidget.html#adb61b97c85474b30d25b01dda5674498',1,'MainWidget']]],
+  ['watched_5fdoc_5fdirty_5',['watched_doc_dirty',['../classMainWidget.html#a8c2ed92a0f7b456d2529a2437e86ba34',1,'MainWidget']]],
+  ['watched_5fdoc_5ffile_6',['watched_doc_file',['../classMainWidget.html#a4baa8587e60deb6ad7d6f1ac5966cb20',1,'MainWidget']]],
+  ['watched_5fdoc_5fpath_7',['watched_doc_path',['../classMainWidget.html#a7d25d83b784de0593e5019f9a171fe40',1,'MainWidget']]],
+  ['wheel_5fzoom_5fon_5fcursor_8',['WHEEL_ZOOM_ON_CURSOR',['../config_8cpp.html#ad2ed1586854488b5d97d42895ebf560c',1,'WHEEL_ZOOM_ON_CURSOR:&#160;config.cpp'],['../main__widget_8cpp.html#ad2ed1586854488b5d97d42895ebf560c',1,'WHEEL_ZOOM_ON_CURSOR:&#160;config.cpp']]],
+  ['which_5fkey_5fdelay_5fms_9',['WHICH_KEY_DELAY_MS',['../config_8cpp.html#abab08d2852146e360ae015429981ba96',1,'WHICH_KEY_DELAY_MS:&#160;config.cpp'],['../main__widget_8cpp.html#abab08d2852146e360ae015429981ba96',1,'WHICH_KEY_DELAY_MS:&#160;config.cpp']]],
+  ['which_5fkey_5ftimer_10',['which_key_timer',['../classMainWidget.html#ab958f390790a450a29893e3639ad3e00',1,'MainWidget']]],
+  ['which_5fkey_5fwidget_11',['which_key_widget',['../classMainWidget.html#acca74637c11c256059486fba2d4ce532',1,'MainWidget']]],
+  ['white_5ftexture_12',['white_texture',['../structVulkanCanvas_1_1Impl.html#ab5b857f37e70dc1ce1705ffdf7b95c0d',1,'VulkanCanvas::Impl']]],
+  ['widget_13',['widget',['../classCommand.html#a525fd7e2a5af355bc6cb27a26801db98',1,'Command']]],
+  ['widget_5fmutex_14',['widget_mutex',['../structJsHostState.html#acff874ebfa47da2cf74eca1d9ab5b3a0',1,'JsHostState']]],
+  ['width_15',['width',['../structRenderResponse.html#a24d804dfe0f7d990ace6f7390f934441',1,'RenderResponse']]],
+  ['window_5fid_16',['window_id',['../classMainWidget.html#a46d45c1bb0f6e3f4ed8db4a2ce9d91f1',1,'MainWidget']]],
+  ['window_5frect_17',['window_rect',['../structPageSliceInfo.html#a4971780bfc88572064054eac52b48b2a',1,'PageSliceInfo']]],
+  ['window_5fsize_18',['WINDOW_SIZE',['../document_8cpp.html#a938a229bf4c9c73db2c0bec60872a421',1,'document.cpp']]],
+  ['windows_19',['windows',['../main_8cpp.html#ac6344f06677a1677c3bd4cdc0dfc6c93',1,'windows:&#160;main.cpp'],['../main__widget_8cpp.html#ac6344f06677a1677c3bd4cdc0dfc6c93',1,'windows:&#160;main.cpp']]],
+  ['word_5fby_5fword_5freading_20',['word_by_word_reading',['../classMainWidget.html#a27cc14520bcdfc32b037ffd32a02de96',1,'MainWidget']]],
+  ['word_5fcallback_21',['word_callback',['../classQtTextToSpeechHandler.html#a24a690f41a8c5dc88b07dcd44be6228a',1,'QtTextToSpeechHandler']]],
+  ['word_5frects_22',['word_rects',['../classPdfViewWidget.html#aa2f80933accbae566022b8d401f753b9',1,'PdfViewWidget']]],
+  ['worker_5fthreads_23',['worker_threads',['../structJsHostState.html#a31e9819b109ed623175083ed75cdc9b1',1,'JsHostState']]]
+];

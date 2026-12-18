@@ -1,0 +1,13 @@
+<map id="VulkanCanvas::beginGpuSection" name="VulkanCanvas::beginGpuSection">
+<area shape="rect" id="Node000001" title="Begin a discrete GPU drawing pass, flushing pending QPainter overlay commands first." alt="" coords="720,31,951,56"/>
+<area shape="rect" id="Node000002" href="$classPdfViewWidget.html#a7b983e7fb3cc4b306be2d531642a6594" title=" " alt="" coords="255,31,453,56"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="769,30,672,14,587,8,502,14,450,22,402,33,401,28,449,17,501,9,587,3,672,9,770,25"/>
+<area shape="rect" id="Node000004" href="$classPdfViewWidget.html#adbe2d74c76fd707e9f69fa87b4daa3aa" title=" " alt="" coords="269,81,439,121"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="765,61,672,78,551,91,440,99,439,94,550,86,672,73,764,56"/>
+<area shape="rect" id="Node000005" href="$classPdfViewWidget.html#a8102007b5dc9a80fdbbbf3dca27e41aa" title=" " alt="" coords="501,23,672,63"/>
+<area shape="poly" id="edge5_Node000001_Node000005" title=" " alt="" coords="706,46,672,46,672,41,706,41"/>
+<area shape="rect" id="Node000003" href="$classPdfViewWidget.html#ab1b6da7af4f4ecce9c051af6d2d5d8b0" title="Pure virtual hook called to record high&#45;level page and document draw calls." alt="" coords="5,60,207,85"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="242,59,207,63,206,58,241,54"/>
+<area shape="poly" id="edge4_Node000004_Node000003" title=" " alt="" coords="255,92,207,87,207,81,255,87"/>
+<area shape="poly" id="edge6_Node000005_Node000002" title=" " alt="" coords="487,46,454,46,454,41,487,41"/>
+</map>

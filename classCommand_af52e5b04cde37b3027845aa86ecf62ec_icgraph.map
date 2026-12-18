@@ -1,0 +1,23 @@
+<map id="Command::finish_completion" name="Command::finish_completion">
+<area shape="rect" id="Node000001" title=" " alt="" coords="501,322,713,347"/>
+<area shape="rect" id="Node000002" href="$classCommand.html#afb19c25d326eb40366e27c65e605a5ef" title=" " alt="" coords="291,237,453,262"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="558,320,407,265,409,260,560,315"/>
+<area shape="rect" id="Node000010" href="$classCommand.html#ab9a9d18d3df5f30c811c90e54a950a8b" title=" " alt="" coords="293,343,451,383"/>
+<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="488,352,451,356,450,351,487,346"/>
+<area shape="rect" id="Node000003" href="$classAddBookmarkFreetextCommand.html#ae937ed8828d1eb04fb842e14f69667fd" title=" " alt="" coords="7,5,241,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="358,225,341,188,316,143,282,98,241,59,221,48,223,43,244,55,286,94,320,140,346,185,363,223"/>
+<area shape="rect" id="Node000004" href="$classAddBookmarkMarkedCommand.html#a77b741170079e153f5cd01b2c57e6a8c" title=" " alt="" coords="9,69,239,109"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="352,228,305,175,275,147,241,124,216,112,219,107,244,119,278,143,309,171,356,224"/>
+<area shape="rect" id="Node000005" href="$classEditSelectedBookmarkCommand.html#a1b01f82780592498885a3ba845561e1b" title=" " alt="" coords="5,133,243,173"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="336,232,291,210,242,188,207,176,208,171,244,183,294,205,338,228"/>
+<area shape="rect" id="Node000006" href="$classGotoRulerPortalCommand.html#a09b638d5042447c20dc997222fc94561" title=" " alt="" coords="28,197,220,237"/>
+<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="277,240,220,232,221,227,277,234"/>
+<area shape="rect" id="Node000007" href="$classKeyboardSelectCommand.html#a688e966f0eeaeb28bc1427cbb29e08be" title=" " alt="" coords="29,261,219,301"/>
+<area shape="poly" id="edge6_Node000002_Node000007" title=" " alt="" coords="277,264,220,272,219,266,277,259"/>
+<area shape="rect" id="Node000008" href="$classKeyboardSelectPointCommand.html#ae9d1c17b289fb11df9e50cbd0361b797" title=" " alt="" coords="13,325,235,365"/>
+<area shape="poly" id="edge7_Node000002_Node000008" title=" " alt="" coords="338,271,294,294,244,316,208,328,207,323,242,311,291,289,336,266"/>
+<area shape="rect" id="Node000009" href="$classSearchCommand.html#a6c9d4498f37582c30afe7aafe16a5ed2" title=" " alt="" coords="21,390,227,415"/>
+<area shape="poly" id="edge8_Node000002_Node000009" title=" " alt="" coords="350,274,244,380,213,392,211,387,241,375,346,270"/>
+<area shape="rect" id="Node000011" href="$classCommand.html#a3f3790d1b8033d7253a9f44481032ee9" title=" " alt="" coords="65,439,183,465"/>
+<area shape="poly" id="edge10_Node000010_Node000011" title=" " alt="" coords="327,392,287,412,244,431,184,446,183,441,242,425,285,408,324,387"/>
+</map>

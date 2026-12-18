@@ -1,0 +1,22 @@
+var searchData=
+[
+  ['_7eannotation_0',['~Annotation',['../structAnnotation.html#a5c2404d3ccb4bf8b98f4aea2a32d7647',1,'Annotation']]],
+  ['_7easyncwaithandle_1',['~AsyncWaitHandle',['../structAsyncWaitHandle.html#a521ca9d86a42fce6e3c605ed40d43f27',1,'AsyncWaitHandle']]],
+  ['_7ecommand_2',['~Command',['../classCommand.html#ab552bb3a07fdd1acbfd8ea76e69b2278',1,'Command']]],
+  ['_7ecommandselector_3',['~CommandSelector',['../classCommandSelector.html#a329cfe2dc7796a8aaa0c12d427b82e67',1,'CommandSelector']]],
+  ['_7econfigfilechangelistener_4',['~ConfigFileChangeListener',['../classConfigFileChangeListener.html#a2b1c04a347aef497d078b1b0a217e983',1,'ConfigFileChangeListener']]],
+  ['_7edatabasemanager_5',['~DatabaseManager',['../classDatabaseManager.html#ae9b3a5da1e04fbb00faf8a034da1d063',1,'DatabaseManager']]],
+  ['_7edocument_6',['~Document',['../classDocument.html#aacbeebde0dea142096b48b3ec3cf748d',1,'Document']]],
+  ['_7edocumentmanager_7',['~DocumentManager',['../classDocumentManager.html#a52967fcc0ff34ffedb52e22814411cd7',1,'DocumentManager']]],
+  ['_7edocumentview_8',['~DocumentView',['../classDocumentView.html#af64fe7f4310c228d205dddb1f6eef883',1,'DocumentView']]],
+  ['_7egenericwaitcommand_9',['~GenericWaitCommand',['../classGenericWaitCommand.html#a040b61cc7a1728e17b48671867611d69',1,'GenericWaitCommand']]],
+  ['_7einputhandler_10',['~InputHandler',['../classInputHandler.html#ac1f7efb54b34d433d6ffba62627452b6',1,'InputHandler']]],
+  ['_7emainwidget_11',['~MainWidget',['../classMainWidget.html#add21c63f8e799303a21a69da3d288c2f',1,'MainWidget']]],
+  ['_7emysortfilterproxymodel_12',['~MySortFilterProxyModel',['../classMySortFilterProxyModel.html#aec44206d1a33325c5a4289815f6ea6c8',1,'MySortFilterProxyModel']]],
+  ['_7epdfrenderer_13',['~PdfRenderer',['../classPdfRenderer.html#a28bf6ffc538f64d0123effb7e599f316',1,'PdfRenderer']]],
+  ['_7epdfviewwidget_14',['~PdfViewWidget',['../classPdfViewWidget.html#aa93417ad92ac7fb1abdc7e33cd814abf',1,'PdfViewWidget']]],
+  ['_7eqttexttospeechhandler_15',['~QtTextToSpeechHandler',['../classQtTextToSpeechHandler.html#a3003add72582d764cb2e5d2ed40ac8e5',1,'QtTextToSpeechHandler']]],
+  ['_7erunguard_16',['~RunGuard',['../classRunGuard.html#a09da3dd86d203906fd9e0021b3175476',1,'RunGuard']]],
+  ['_7etexttospeechhandler_17',['~TextToSpeechHandler',['../classTextToSpeechHandler.html#a276030c14a88a0d0877788304c863409',1,'TextToSpeechHandler']]],
+  ['_7evulkancanvas_18',['~VulkanCanvas',['../classVulkanCanvas.html#a7975b0c6ce7655d88efb92d2d74e872d',1,'VulkanCanvas']]]
+];

@@ -1,0 +1,25 @@
+var structBackgroundConfigSnapshot =
+[
+    [ "annotations_dir_path", "structBackgroundConfigSnapshot.html#a6d74f55b9067443ea8b7926721f4b1f1", null ],
+    [ "case_sensitive_search", "structBackgroundConfigSnapshot.html#a73e28fdd4d8e1e2c4dc1245f67f55c9e", null ],
+    [ "create_table_of_contents_if_not_exists", "structBackgroundConfigSnapshot.html#a2f38c662972ad49f265ecddb66945c17", null ],
+    [ "custom_background_color", "structBackgroundConfigSnapshot.html#a9f39adfa22d17e7ab1305959c31c1f06", null ],
+    [ "custom_color_contrast", "structBackgroundConfigSnapshot.html#a42f44eac7cdcd3a8bbcc17d57cb140b8", null ],
+    [ "custom_text_color", "structBackgroundConfigSnapshot.html#ad70e65f28568e3dc4daf914c2dbeab3b", null ],
+    [ "dark_mode_contrast", "structBackgroundConfigSnapshot.html#a28fe98818188c11617cf28774442ad4d", null ],
+    [ "epub_css", "structBackgroundConfigSnapshot.html#ad9919f48bb97b2bd51a9b2a48270409b", null ],
+    [ "epub_font_size", "structBackgroundConfigSnapshot.html#ad2a98e4a6e8044ef99ef2bffcd8e69d0", null ],
+    [ "epub_height", "structBackgroundConfigSnapshot.html#a4738ad0286768947f02a80219ca354ee", null ],
+    [ "epub_line_spacing", "structBackgroundConfigSnapshot.html#af67011d85af9b66cbed535e8216bcaed", null ],
+    [ "epub_width", "structBackgroundConfigSnapshot.html#a587922b486db854e4f9e1aa4e4f262ba", null ],
+    [ "exact_highlight_select", "structBackgroundConfigSnapshot.html#a9886256e31b6ac9243460ccd43104400", null ],
+    [ "gamma", "structBackgroundConfigSnapshot.html#a69bf55782daabf410a21d6abf1c7355c", null ],
+    [ "lighten_colors_when_embedding_annotations", "structBackgroundConfigSnapshot.html#a31e3c9f7d9e3c6f611e7befc841b8d48", null ],
+    [ "max_created_table_of_contents_size", "structBackgroundConfigSnapshot.html#a89553eae93e9fcecc7abfc96746981f6", null ],
+    [ "paper_download_autodetect_paper_name", "structBackgroundConfigSnapshot.html#ac34983d7d5d04fbc66d25b6c27a18173", null ],
+    [ "shared_database_path", "structBackgroundConfigSnapshot.html#aeffbfbf1a54f1026107744c06ad7e0e1", null ],
+    [ "smartcase_search", "structBackgroundConfigSnapshot.html#a02ec187b00c398b6b5576933f82d5bab", null ],
+    [ "super_fast_search", "structBackgroundConfigSnapshot.html#a051ed0f5eb62b855942eb91bb71260c5", null ],
+    [ "use_page_labels_in_table_of_contents", "structBackgroundConfigSnapshot.html#ae6a8de8f924737bcf55e7b304d354644", null ],
+    [ "verbose", "structBackgroundConfigSnapshot.html#ac18b72ceb18fc111144f091dff24e970", null ]
+];

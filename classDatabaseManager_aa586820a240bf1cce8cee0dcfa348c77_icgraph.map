@@ -1,0 +1,28 @@
+<map id="DatabaseManager::update_book_visual_overrides" name="DatabaseManager::update_book_visual_overrides">
+<area shape="rect" id="Node000001" title=" " alt="" coords="793,133,988,173"/>
+<area shape="rect" id="Node000002" href="$classMainWidget.html#abfc2e0f7f9bed8e19aa0f6238457aa45" title=" " alt="" coords="535,133,745,173"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="780,156,746,156,746,151,780,151"/>
+<area shape="rect" id="Node000003" href="$classMainWidget.html#ad60fdb65e00adbcab11b4afe1068267d" title=" " alt="" coords="303,5,487,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="599,128,546,93,485,60,458,48,460,43,488,55,549,89,601,123"/>
+<area shape="rect" id="Node000005" href="$classMainWidget.html#a106c559d0a83f2edc5c9b5102df9e01e" title=" " alt="" coords="321,69,468,109"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="549,132,467,111,469,106,550,127"/>
+<area shape="rect" id="Node000007" href="$classMainWidget.html#a1bf00abaa9a41d241160bd8ad2521445" title=" " alt="" coords="321,133,468,173"/>
+<area shape="poly" id="edge6_Node000002_Node000007" title=" " alt="" coords="521,156,468,156,468,151,521,151"/>
+<area shape="rect" id="Node000009" href="$classMainWidget.html#a3354f354ed404cc99cbcbe6c93d60606" title=" " alt="" coords="315,197,475,237"/>
+<area shape="poly" id="edge8_Node000002_Node000009" title=" " alt="" coords="550,179,473,200,471,195,549,174"/>
+<area shape="rect" id="Node000011" href="$classMainWidget.html#a555176d9db977dce8f4b897265b565ea" title=" " alt="" coords="320,279,469,319"/>
+<area shape="poly" id="edge10_Node000002_Node000011" title=" " alt="" coords="598,183,488,252,436,281,433,276,485,247,595,179"/>
+<area shape="rect" id="Node000004" href="$classToggleTwoPageModeCommand.html#a168b16d3d2adffadb6607768ecb6ee88" title=" " alt="" coords="19,5,241,45"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="289,28,241,28,241,23,289,23"/>
+<area shape="rect" id="Node000006" href="$classRotateClockwiseCommand.html#a5032c49005d3d9e9d852d1991ea9d2fc" title=" " alt="" coords="31,69,229,109"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="307,92,229,92,229,87,307,87"/>
+<area shape="rect" id="Node000008" href="$classRotateCounterClockwiseCommand.html#af2af6476dd62bcf0c4371a8e05664801" title=" " alt="" coords="5,133,255,173"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="308,156,255,156,255,151,308,151"/>
+<area shape="rect" id="Node000010" href="$classToggleCustomColorMode.html#ad5f0afdaa8bf57516a62ffb6d452db10" title=" " alt="" coords="38,197,222,237"/>
+<area shape="poly" id="edge9_Node000009_Node000010" title=" " alt="" coords="301,220,222,220,222,215,301,215"/>
+<area shape="rect" id="Node000012" href="$main_8cpp.html#a700a0caa5b70a06d1064e576f9f3cf65" title=" " alt="" coords="103,286,157,311"/>
+<area shape="poly" id="edge11_Node000011_Node000012" title=" " alt="" coords="306,301,157,301,157,296,306,296"/>
+<area shape="rect" id="Node000013" href="$classToggleDarkModeCommand.html#a8f6ce0a0a729f99efb81d8042e7f0e6f" title=" " alt="" coords="31,336,229,376"/>
+<area shape="poly" id="edge13_Node000011_Node000013" title=" " alt="" coords="307,320,224,339,223,333,306,315"/>
+<area shape="poly" id="edge12_Node000012_Node000012" title=" " alt="" coords="168,284,177,277,174,272,159,267,130,265,98,267,84,274,83,276,85,280,104,289,101,294,82,284,78,277,80,270,97,262,130,259,160,262,177,268,182,278,172,288"/>
+</map>

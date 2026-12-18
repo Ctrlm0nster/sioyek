@@ -1,0 +1,13 @@
+<map id="GenericPathAndLocationCommand" name="GenericPathAndLocationCommand">
+<area shape="rect" id="Node000001" title=" " alt="" coords="388,499,652,664"/>
+<area shape="rect" id="Node000003" href="$classGotoBookmarkGlobalCommand.html" title=" " alt="" coords="5,712,251,837"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="377,655,252,716,250,711,375,650"/>
+<area shape="rect" id="Node000004" href="$classGotoHighlightGlobalCommand.html" title=" " alt="" coords="275,712,512,837"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="461,677,436,713,432,710,456,674"/>
+<area shape="rect" id="Node000005" href="$classOpenAllDocsCommand.html" title=" " alt="" coords="535,712,761,837"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="584,674,609,710,604,713,580,677"/>
+<area shape="rect" id="Node000006" href="$classOpenPrevDocCommand.html" title=" " alt="" coords="785,712,1010,837"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="666,653,786,714,783,719,664,658"/>
+<area shape="rect" id="Node000002" href="$classCommand.html" title=" " alt="" coords="407,5,633,451"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="523,464,523,498,517,498,517,464"/>
+</map>

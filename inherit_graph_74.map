@@ -1,0 +1,15 @@
+<map id="Graphical Class Hierarchy" name="Graphical Class Hierarchy">
+<area shape="rect" id="Node000000" title=" " alt="" coords="5,104,80,129"/>
+<area shape="rect" id="Node000001" href="$classDocument.html" title="Thread&#45;safe document model managing MuPDF structures, layout geometry, and annotations." alt="" coords="144,5,233,31"/>
+<area shape="poly" id="edge336_Node000000_Node000001" title=" " alt="" coords="64,92,92,65,127,40,149,28,151,33,129,44,96,69,67,96"/>
+<area shape="rect" id="Node000002" href="$classDocumentView.html" title=" " alt="" coords="128,55,249,80"/>
+<area shape="poly" id="edge337_Node000000_Node000002" title=" " alt="" coords="92,97,149,78,151,83,94,102"/>
+<area shape="rect" id="Node000004" href="$classPdfRenderer.html" title="Multi&#45;threaded document rasterization, search manager, and tile cache engine." alt="" coords="137,104,240,129"/>
+<area shape="poly" id="edge339_Node000000_Node000004" title=" " alt="" coords="94,114,137,114,137,119,94,119"/>
+<area shape="rect" id="Node000005" href="$classRunGuard.html" title="This is an control to guarantee that only one application instance exists at any time." alt="" coords="145,153,232,179"/>
+<area shape="poly" id="edge340_Node000000_Node000005" title=" " alt="" coords="94,131,151,151,149,156,92,136"/>
+<area shape="rect" id="Node000006" href="$classSioyekJsApi.html" title=" " alt="" coords="139,203,238,228"/>
+<area shape="poly" id="edge341_Node000000_Node000006" title=" " alt="" coords="67,137,96,163,129,188,154,200,151,205,127,192,92,167,64,141"/>
+<area shape="rect" id="Node000003" href="$classScratchPad.html" title=" " alt="" coords="297,55,391,80"/>
+<area shape="poly" id="edge338_Node000002_Node000003" title=" " alt="" coords="263,65,297,65,297,70,263,70"/>
+</map>

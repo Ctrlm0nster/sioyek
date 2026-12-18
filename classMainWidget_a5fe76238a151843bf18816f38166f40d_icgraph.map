@@ -1,0 +1,9 @@
+<map id="MainWidget::smart_jump_under_pos" name="MainWidget::smart_jump_under_pos">
+<area shape="rect" id="Node000001" title=" " alt="" coords="296,69,483,109"/>
+<area shape="rect" id="Node000002" href="$classMainWidget.html#a2d1fe0808150002e7cf4b2af8a1202cd" title=" " alt="" coords="25,5,229,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="293,69,209,48,210,43,294,63"/>
+<area shape="rect" id="Node000003" href="$classKeyboardSmartjumpCommand.html#a24801225d5e15b2203a6095a72b04c10" title=" " alt="" coords="15,69,238,109"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="282,92,238,92,238,87,282,87"/>
+<area shape="rect" id="Node000004" href="$classSmartJumpUnderCursorCommand.html#aeb46d64b79d5e7d6470aca143066dcd2" title=" " alt="" coords="5,133,248,173"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="294,115,210,136,209,131,293,110"/>
+</map>

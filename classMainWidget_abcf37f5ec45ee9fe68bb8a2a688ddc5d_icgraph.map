@@ -1,0 +1,22 @@
+<map id="MainWidget::get_selected_rect_absolute" name="MainWidget::get_selected_rect_absolute">
+<area shape="rect" id="Node000001" title=" " alt="" coords="811,112,1002,152"/>
+<area shape="rect" id="Node000002" href="$classMainWidget.html#ae0f702d05752aa78e2d77f6e286855a1" title=" " alt="" coords="362,83,524,123"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="797,128,524,110,524,105,797,122"/>
+<area shape="rect" id="Node000006" href="$classMainWidget.html#a59a21019b49fedb5d6a7a06381679c81" title=" " alt="" coords="572,140,763,180"/>
+<area shape="poly" id="edge7_Node000001_Node000006" title=" " alt="" coords="798,147,763,151,763,146,797,142"/>
+<area shape="rect" id="Node000003" href="$classSioyekJsApi.html#a274637039a875b0a768394b1fcb30d10" title=" " alt="" coords="133,5,294,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="372,80,313,60,277,48,278,43,314,55,374,75"/>
+<area shape="rect" id="Node000004" href="$main_8cpp.html#ad42a11ac603069e26007216384243202" title=" " alt="" coords="163,94,264,119"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="348,107,265,108,264,103,348,102"/>
+<area shape="poly" id="edge4_Node000004_Node000004" title=" " alt="" coords="244,84,235,76,213,73,195,75,186,79,184,85,189,92,185,95,179,86,182,76,194,70,214,67,238,71,248,80"/>
+<area shape="rect" id="Node000005" href="$main_8cpp.html#a700a0caa5b70a06d1064e576f9f3cf65" title=" " alt="" coords="11,94,66,119"/>
+<area shape="poly" id="edge5_Node000004_Node000005" title=" " alt="" coords="149,109,66,109,66,104,149,104"/>
+<area shape="poly" id="edge6_Node000005_Node000005" title=" " alt="" coords="69,84,60,76,38,73,20,75,10,79,8,85,14,92,9,95,3,86,6,76,18,70,38,67,62,71,72,80"/>
+<area shape="poly" id="edge11_Node000006_Node000002" title=" " alt="" coords="575,139,521,125,522,120,576,134"/>
+<area shape="rect" id="Node000007" href="$classMainWidget.html#af8734692288369ddd7d1607223c829e9" title="Dispatch and execute a Sioyek command by name (e.g." alt="" coords="364,147,522,187"/>
+<area shape="poly" id="edge8_Node000006_Node000007" title=" " alt="" coords="558,166,522,167,522,162,558,161"/>
+<area shape="rect" id="Node000008" href="$classCustomCommand.html#ac1a19c0cde26230159172c5225acdbf6" title=" " alt="" coords="114,150,313,175"/>
+<area shape="poly" id="edge9_Node000007_Node000008" title=" " alt="" coords="350,168,313,167,313,162,350,162"/>
+<area shape="rect" id="Node000009" href="$classExecuteCommand.html#adb5f3c61987055002e02fbc60a193be4" title=" " alt="" coords="114,199,314,225"/>
+<area shape="poly" id="edge10_Node000007_Node000009" title=" " alt="" coords="351,188,279,202,278,197,350,182"/>
+</map>

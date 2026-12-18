@@ -1,0 +1,27 @@
+<map id="MainWidget::update_split_focus_indicators" name="MainWidget::update_split_focus_indicators">
+<area shape="rect" id="Node000001" title=" " alt="" coords="743,165,913,205"/>
+<area shape="rect" id="Node000002" href="$classMainWidget.html#a0e6820a4f1c1e3b374dd8dc784358dc7" title=" " alt="" coords="517,49,695,74"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="778,161,629,77,632,72,780,156"/>
+<area shape="rect" id="Node000004" href="$classMainWidget.html#a34e0d3d44402effca89858315f47730c" title=" " alt="" coords="530,133,682,173"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="728,174,682,167,683,162,729,168"/>
+<area shape="rect" id="Node000007" href="$classMainWidget.html#ac38e5c93a1b9881de88df888e65736b7" title=" " alt="" coords="517,197,695,237"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="730,202,695,207,695,202,729,197"/>
+<area shape="rect" id="Node000009" href="$classMainWidget.html#a6dafe2b2a79a72d54f6073b9c7aee82e" title=" " alt="" coords="531,261,681,301"/>
+<area shape="poly" id="edge8_Node000001_Node000009" title=" " alt="" coords="777,214,696,252,665,264,664,259,694,247,775,209"/>
+<area shape="rect" id="Node000003" href="$classCloseSplitCommand.html#a45c377242172550edccb28044c4d3d46" title=" " alt="" coords="292,5,455,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="510,49,455,41,455,35,511,44"/>
+<area shape="rect" id="Node000005" href="$classSplitHorizontalCommand.html#a34d03bac262fd04e83c9733f9bc3d1ce" title=" " alt="" coords="281,69,466,109"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="519,132,446,112,447,107,520,127"/>
+<area shape="rect" id="Node000006" href="$classSplitVerticalCommand.html#af871a7ee66661b34c7b469d09ff2342f" title=" " alt="" coords="290,133,457,173"/>
+<area shape="poly" id="edge5_Node000004_Node000006" title=" " alt="" coords="517,156,457,156,457,151,517,151"/>
+<area shape="rect" id="Node000008" href="$classSwapSplitPanesCommand.html#a646915d0cb1c0d216e09cd0f5b9a3d4e" title=" " alt="" coords="278,197,469,237"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="504,220,469,220,469,215,504,215"/>
+<area shape="rect" id="Node000010" href="$classMainWidget.html#ae6623e84c18ff46632ec41012f9ea99a" title=" " alt="" coords="282,261,465,301"/>
+<area shape="poly" id="edge9_Node000009_Node000010" title=" " alt="" coords="517,284,465,284,465,279,517,279"/>
+<area shape="rect" id="Node000013" href="$classSwitchSplitPaneCommand.html#ac893c148ba8142d88dcf219c8e7b18b9" title=" " alt="" coords="277,325,469,365"/>
+<area shape="poly" id="edge12_Node000009_Node000013" title=" " alt="" coords="520,308,447,328,446,323,519,302"/>
+<area shape="rect" id="Node000011" href="$classMainWidget.html#a48ae6c49931be9590a2edda847dadad3" title=" " alt="" coords="5,245,229,270"/>
+<area shape="poly" id="edge10_Node000010_Node000011" title=" " alt="" coords="268,274,229,271,230,265,269,269"/>
+<area shape="rect" id="Node000012" href="$classMainWidget.html#a90ee19ed3124206e464a05af4c3f5a60" title=" " alt="" coords="25,294,209,319"/>
+<area shape="poly" id="edge11_Node000010_Node000012" title=" " alt="" coords="269,294,210,300,209,295,268,289"/>
+</map>

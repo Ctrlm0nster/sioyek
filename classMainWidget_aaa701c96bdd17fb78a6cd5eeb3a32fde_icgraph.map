@@ -1,0 +1,15 @@
+<map id="MainWidget::set_status_message" name="MainWidget::set_status_message">
+<area shape="rect" id="Node000001" title=" " alt="" coords="536,101,711,141"/>
+<area shape="rect" id="Node000002" href="$classClearStatusStringCommand.html#a1b390cf2e2ab0fdab581bfa89de24a94" title=" " alt="" coords="285,5,488,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="570,98,487,60,454,48,456,43,489,55,572,93"/>
+<area shape="rect" id="Node000003" href="$classSetStatusStringCommand.html#a1dd570880d489a7e407f1592f3c65435" title=" " alt="" coords="292,69,481,109"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="522,110,481,105,482,99,523,105"/>
+<area shape="rect" id="Node000004" href="$classMainWidget.html#a12272a60ef83b71b6ce5a18f81ca8d36" title=" " alt="" coords="312,133,461,173"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="523,138,462,146,461,141,522,132"/>
+<area shape="rect" id="Node000006" href="$classMainWidget.html#acdbdefec398fcdfe15962aa7d08b89b4" title=" " alt="" coords="312,197,461,237"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="572,150,489,188,456,200,454,195,487,183,570,145"/>
+<area shape="rect" id="Node000005" href="$classToggleCommandHintsCommand.html#a5f756d85a4d724e7813c677430d361db" title=" " alt="" coords="5,133,237,173"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="298,156,237,156,237,151,298,151"/>
+<area shape="rect" id="Node000007" href="$classToggleSplitSyncCommand.html#adb029458e8116aba4f364954b09ab289" title=" " alt="" coords="26,197,217,237"/>
+<area shape="poly" id="edge6_Node000006_Node000007" title=" " alt="" coords="298,220,217,220,217,215,298,215"/>
+</map>

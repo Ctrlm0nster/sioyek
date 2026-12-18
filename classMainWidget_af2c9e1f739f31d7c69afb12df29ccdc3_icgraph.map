@@ -1,0 +1,27 @@
+<map id="MainWidget::get_direct_paper_name_under_pos" name="MainWidget::get_direct_paper_name_under_pos">
+<area shape="rect" id="Node000001" title=" " alt="" coords="771,233,955,273"/>
+<area shape="rect" id="Node000002" href="$classMainWidget.html#ad718354da85b44a91d850232f3b528a8" title=" " alt="" coords="549,109,723,149"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="812,228,673,151,675,147,814,224"/>
+<area shape="rect" id="Node000006" href="$classMainWidget.html#afa7c6525ec606423f6ddbe4f4c40c7a3" title=" " alt="" coords="549,233,723,273"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="757,255,723,255,723,250,757,250"/>
+<area shape="rect" id="Node000008" href="$classMainWidget.html#aceff3feac51f6fd987ecd9a02fbb24d2" title=" " alt="" coords="35,297,228,337"/>
+<area shape="poly" id="edge13_Node000001_Node000008" title=" " alt="" coords="768,278,723,287,613,305,502,314,358,320,228,321,228,315,358,315,501,309,612,299,722,282,767,273"/>
+<area shape="rect" id="Node000003" href="$classMainWidget.html#af8734692288369ddd7d1607223c829e9" title="Dispatch and execute a Sioyek command by name (e.g." alt="" coords="324,47,483,87"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="545,108,479,90,480,85,547,102"/>
+<area shape="rect" id="Node000004" href="$classCustomCommand.html#ac1a19c0cde26230159172c5225acdbf6" title=" " alt="" coords="32,5,231,31"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="310,53,201,33,202,28,311,48"/>
+<area shape="rect" id="Node000005" href="$classExecuteCommand.html#adb5f3c61987055002e02fbc60a193be4" title=" " alt="" coords="31,55,231,80"/>
+<area shape="poly" id="edge4_Node000003_Node000005" title=" " alt="" coords="310,70,232,70,232,65,310,65"/>
+<area shape="rect" id="Node000007" href="$classMainWidget.html#a584a1f00e89eff5c5876887703ff5674" title=" " alt="" coords="318,233,489,273"/>
+<area shape="poly" id="edge6_Node000006_Node000007" title=" " alt="" coords="535,255,489,255,489,250,535,250"/>
+<area shape="poly" id="edge12_Node000006_Node000008" title=" " alt="" coords="547,278,502,287,359,305,228,315,228,310,358,300,501,282,546,273"/>
+<area shape="rect" id="Node000010" href="$classMainWidget.html#af4cce9ee689f50f78bfecbbd624faf4f" title=" " alt="" coords="305,169,501,209"/>
+<area shape="poly" id="edge9_Node000006_Node000010" title=" " alt="" coords="549,232,476,211,477,206,550,226"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="305,278,218,299,216,294,304,273"/>
+<area shape="rect" id="Node000009" href="$classDownloadPaperUnderCursorCommand.html#a7ed8d57d4a01de5cfb7d062b46b42813" title=" " alt="" coords="29,233,233,273"/>
+<area shape="poly" id="edge8_Node000007_Node000009" title=" " alt="" coords="305,255,234,255,234,250,305,250"/>
+<area shape="rect" id="Node000011" href="$classGetOverviewPaperName.html#ad6b951ef0ad7404fd491c6b0e81a13c4" title=" " alt="" coords="40,105,223,145"/>
+<area shape="poly" id="edge10_Node000010_Node000011" title=" " alt="" coords="304,168,216,147,217,142,305,163"/>
+<area shape="rect" id="Node000012" href="$classDownloadOverviewPaperCommand.html#af7eda3f8d3a62c5ec084a0e57b105348" title=" " alt="" coords="5,169,257,209"/>
+<area shape="poly" id="edge11_Node000010_Node000012" title=" " alt="" coords="292,191,258,191,258,186,292,186"/>
+</map>

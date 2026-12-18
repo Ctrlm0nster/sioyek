@@ -1,0 +1,26 @@
+<map id="DatabaseManager::insert_portal" name="DatabaseManager::insert_portal">
+<area shape="rect" id="Node000001" title=" " alt="" coords="772,127,959,167"/>
+<area shape="rect" id="Node000002" href="$classMainWidget.html#a2bdaf788adb031ce38cd9cded33389d3" title=" " alt="" coords="522,77,699,102"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="762,126,667,105,668,99,763,121"/>
+<area shape="rect" id="Node000007" href="$classDatabaseManager.html#ac5ad302d952089915f49dafbf2a8f8ed" title=" " alt="" coords="497,134,724,159"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="758,149,724,149,724,144,758,144"/>
+<area shape="rect" id="Node000010" href="$classDatabaseManager.html#adbcb73891ae9b6ead2b8fb5c3997ea85" title=" " alt="" coords="522,188,699,228"/>
+<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="769,173,695,191,694,185,768,167"/>
+<area shape="rect" id="Node000003" href="$classMainWidget.html#a3cedd5ea0b2414cafcccea4e6b9a0a4f" title=" " alt="" coords="277,5,429,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="545,76,428,47,429,41,546,71"/>
+<area shape="rect" id="Node000005" href="$classMainWidget.html#a40558ac84e52048234ac9d5d96ad9748" title=" " alt="" coords="275,69,430,109"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="508,92,430,92,430,87,508,87"/>
+<area shape="rect" id="Node000004" href="$classPortalCommand.html#a6199a464e04f5316b736c5ac4b0eb028" title=" " alt="" coords="13,13,200,38"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="263,28,200,28,200,23,263,23"/>
+<area shape="rect" id="Node000006" href="$classPortalToOverviewCommand.html#a0cfbaf556d3c0b9128d4549d8ff876ac" title=" " alt="" coords="5,69,208,109"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="261,92,208,92,208,87,261,87"/>
+<area shape="rect" id="Node000008" href="$classMainWidget.html#a885e0314eaa71ed2a39c7eaa951c6357" title=" " alt="" coords="260,134,445,159"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="484,149,445,149,445,144,484,144"/>
+<area shape="rect" id="Node000009" href="$classImportCommand.html#a462efa205ea0e7170265caf23fde6fb3" title=" " alt="" coords="11,134,203,159"/>
+<area shape="poly" id="edge8_Node000008_Node000009" title=" " alt="" coords="246,149,203,149,203,144,246,144"/>
+<area shape="rect" id="Node000011" href="$classDatabaseManager.html#aab1258137450325512140acbe68b12af" title=" " alt="" coords="256,196,449,236"/>
+<area shape="poly" id="edge10_Node000010_Node000011" title=" " alt="" coords="508,214,450,216,450,210,508,209"/>
+<area shape="rect" id="Node000012" href="$main_8cpp.html#a700a0caa5b70a06d1064e576f9f3cf65" title=" " alt="" coords="79,207,134,233"/>
+<area shape="poly" id="edge11_Node000011_Node000012" title=" " alt="" coords="242,220,134,222,134,217,242,215"/>
+<area shape="poly" id="edge12_Node000012_Node000012" title=" " alt="" coords="144,204,150,198,147,193,132,188,107,186,77,189,65,194,65,201,80,210,78,215,61,204,60,192,76,184,107,181,133,183,150,188,155,198,148,208"/>
+</map>

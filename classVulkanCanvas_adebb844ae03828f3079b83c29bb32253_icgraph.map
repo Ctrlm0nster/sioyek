@@ -1,0 +1,18 @@
+<map id="VulkanCanvas::uniformMatrix4fv" name="VulkanCanvas::uniformMatrix4fv">
+<area shape="rect" id="Node000001" title="Set a 4x4 float matrix uniform." alt="" coords="1184,63,1419,88"/>
+<area shape="rect" id="Node000002" href="$classPdfViewWidget.html#a196a248fac2e339dc045e84fd68d2837" title=" " alt="" coords="979,55,1136,95"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="1170,78,1136,78,1136,73,1170,73"/>
+<area shape="rect" id="Node000003" href="$classPdfViewWidget.html#a72f543e8dec4338681f70a9260ab17ec" title="Draw a specific document page onto the Vulkan swapchain." alt="" coords="720,31,931,56"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="965,65,917,59,918,53,965,60"/>
+<area shape="rect" id="Node000007" href="$classPdfViewWidget.html#a8102007b5dc9a80fdbbbf3dca27e41aa" title=" " alt="" coords="501,87,672,127"/>
+<area shape="poly" id="edge8_Node000002_Node000007" title=" " alt="" coords="965,84,673,104,672,99,964,79"/>
+<area shape="poly" id="edge7_Node000003_Node000003" title=" " alt="" coords="867,22,856,13,825,9,800,11,787,16,785,22,792,29,788,32,779,22,784,12,799,6,825,4,858,8,870,17"/>
+<area shape="rect" id="Node000004" href="$classPdfViewWidget.html#a7b983e7fb3cc4b306be2d531642a6594" title=" " alt="" coords="255,31,453,56"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="763,30,672,14,587,8,502,14,450,22,402,33,401,28,449,17,501,9,587,3,672,9,764,25"/>
+<area shape="rect" id="Node000006" href="$classPdfViewWidget.html#aaa2636bdec379330ae204553fdc4949b" title="Render the floating overview portal window." alt="" coords="501,23,672,63"/>
+<area shape="poly" id="edge5_Node000003_Node000006" title=" " alt="" coords="706,46,672,46,672,41,706,41"/>
+<area shape="rect" id="Node000005" href="$classPdfViewWidget.html#ab1b6da7af4f4ecce9c051af6d2d5d8b0" title="Pure virtual hook called to record high&#45;level page and document draw calls." alt="" coords="5,31,207,56"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="241,46,207,46,207,41,241,41"/>
+<area shape="poly" id="edge6_Node000006_Node000004" title=" " alt="" coords="487,46,454,46,454,41,487,41"/>
+<area shape="poly" id="edge9_Node000007_Node000004" title=" " alt="" coords="499,86,400,59,402,54,501,81"/>
+</map>

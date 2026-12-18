@@ -1,0 +1,25 @@
+<map id="DocumentView::fit_to_column" name="DocumentView::fit_to_column">
+<area shape="rect" id="Node000001" title=" " alt="" coords="751,101,912,141"/>
+<area shape="rect" id="Node000002" href="$classMainWidget.html#af5c474c934a9f4ce8fa794af8800110e" title=" " alt="" coords="543,5,685,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="779,97,702,60,672,48,674,43,704,55,781,92"/>
+<area shape="rect" id="Node000004" href="$classDocumentView.html#ab16a0946700fd5730adec15ea8d17efb" title=" " alt="" coords="535,69,693,109"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="736,110,692,104,693,98,737,105"/>
+<area shape="rect" id="Node000007" href="$classDocumentView.html#a8408883d567306f34d48c28a18522449" title=" " alt="" coords="535,133,693,173"/>
+<area shape="poly" id="edge6_Node000001_Node000007" title=" " alt="" coords="737,138,693,144,692,139,736,133"/>
+<area shape="rect" id="Node000010" href="$classDocumentView.html#accbd17fbd0f9b83ce360bbd7fd1d54c3" title=" " alt="" coords="525,197,703,237"/>
+<area shape="poly" id="edge9_Node000001_Node000010" title=" " alt="" coords="781,150,704,188,674,200,672,195,702,183,779,146"/>
+<area shape="rect" id="Node000003" href="$classFitToColumnWidthCommand.html#a4674ba323ab7135e57f3ea5c512ac75d" title=" " alt="" coords="271,5,477,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="529,28,478,28,478,23,529,23"/>
+<area shape="rect" id="Node000005" href="$classMainWidget.html#ad96267bcbd5f94131795fb36220fb4ea" title=" " alt="" coords="278,77,470,102"/>
+<area shape="poly" id="edge4_Node000004_Node000005" title=" " alt="" coords="521,92,470,92,470,87,521,87"/>
+<area shape="rect" id="Node000006" href="$classNextColumnCommand.html#a692cc63ae20bb84fb6cff4a2db90a41a" title=" " alt="" coords="25,69,203,109"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="264,92,203,92,203,87,264,87"/>
+<area shape="rect" id="Node000008" href="$classMainWidget.html#a477001e54c9a4d7aa467763b87aeb324" title=" " alt="" coords="278,141,470,166"/>
+<area shape="poly" id="edge7_Node000007_Node000008" title=" " alt="" coords="521,156,470,156,470,151,521,151"/>
+<area shape="rect" id="Node000009" href="$classPrevColumnCommand.html#a8472f5ce7eefbd5df735bf529682808d" title=" " alt="" coords="26,133,202,173"/>
+<area shape="poly" id="edge8_Node000008_Node000009" title=" " alt="" coords="264,156,202,156,202,151,264,151"/>
+<area shape="rect" id="Node000011" href="$classMainWidget.html#a5f10e43dd4b5d710a142f21e9772bdb4" title=" " alt="" coords="285,197,463,237"/>
+<area shape="poly" id="edge10_Node000010_Node000011" title=" " alt="" coords="512,220,463,220,463,215,512,215"/>
+<area shape="rect" id="Node000012" href="$classToggleColumnModeCommand.html#a78d5ad2c5d9682a4059559905e34d487" title=" " alt="" coords="5,197,223,237"/>
+<area shape="poly" id="edge11_Node000011_Node000012" title=" " alt="" coords="271,220,223,220,223,215,271,215"/>
+</map>

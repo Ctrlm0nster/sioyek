@@ -1,0 +1,21 @@
+<map id="DocumentView::get_line_selection" name="DocumentView::get_line_selection">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,158,185,198"/>
+<area shape="rect" id="Node000002" href="$classDocument.html#a083c942db8ab32811d41b1d930e99f62" title=" " alt="" coords="233,158,383,198"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="186,175,219,175,219,181,186,181"/>
+<area shape="rect" id="Node000003" href="$structAbsoluteRect.html#a25ab1a0f75b68895abb220e9b2237a32" title=" " alt="" coords="431,20,633,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="322,156,366,105,396,79,429,56,446,48,449,52,432,60,399,83,370,109,326,159"/>
+<area shape="rect" id="Node000005" href="$utils_8cpp.html#a980f94d2d8f16055f55140f4c45eb842" title=" " alt="" coords="457,94,607,134"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="378,155,448,135,449,140,379,160"/>
+<area shape="rect" id="Node000006" href="$classDocument.html#a68875be3194ab47f70b763345c41098e" title=" " alt="" coords="453,158,611,198"/>
+<area shape="poly" id="edge6_Node000002_Node000006" title=" " alt="" coords="383,175,439,175,439,181,383,181"/>
+<area shape="rect" id="Node000007" href="$coordinates_8cpp.html#ab957db4fd94337118bcb0d0928b994c1" title=" " alt="" coords="470,247,594,272"/>
+<area shape="poly" id="edge7_Node000002_Node000007" title=" " alt="" coords="365,196,484,239,482,244,363,201"/>
+<area shape="rect" id="Node000008" href="$structAbsoluteDocumentPos.html#ab384396defecb4fad40f924db42cbc4c" title=" " alt="" coords="447,297,617,337"/>
+<area shape="poly" id="edge9_Node000002_Node000008" title=" " alt="" coords="329,196,373,239,402,262,432,282,445,289,442,294,429,287,399,267,370,243,325,200"/>
+<area shape="rect" id="Node000004" href="$structEnhancedRect.html#ab425995677d1b2660335322e95478e5d" title=" " alt="" coords="681,5,859,60"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="633,30,668,30,668,35,633,35"/>
+<area shape="poly" id="edge5_Node000005_Node000005" title=" " alt="" coords="490,94,488,84,494,75,509,69,532,67,558,70,572,77,570,82,557,75,532,73,510,75,498,79,493,85,495,93"/>
+<area shape="poly" id="edge8_Node000007_Node000007" title=" " alt="" coords="495,248,488,238,492,228,507,222,532,220,564,224,576,233,572,237,562,229,532,225,508,227,495,232,493,238,500,245"/>
+<area shape="rect" id="Node000009" href="$classDocument.html#a96a3741801def570bd1a2d614dde2d5f" title="Transform continuous absolute document coordinates to page&#45;relative coordinates." alt="" coords="693,297,847,337"/>
+<area shape="poly" id="edge10_Node000008_Node000009" title=" " alt="" coords="617,314,679,314,679,319,617,319"/>
+</map>
