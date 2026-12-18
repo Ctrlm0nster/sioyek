@@ -1310,6 +1310,26 @@ static void test_new_features_m1_m6() {
             CHECK(cmds.get_command_with_name(nullptr, cname) != nullptr,
                   (std::string("Command should be registered: ") + cname).c_str());
         }
+
+        // Verify shipped default keys.config parses cleanly and registers the new default shortcuts.
+        std::wstring default_keys_path;
+        for (const QString& candidate : {QString("resources/keys.config"), QString("pdf_viewer/keys.config"), QString("../../pdf_viewer/keys.config")}) {
+            if (QFile::exists(candidate)) {
+                default_keys_path = QFileInfo(candidate).absoluteFilePath().toStdWString();
+                break;
+            }
+        }
+        CHECK(!default_keys_path.empty(), "Default keys.config should be locatable for keybinding verification");
+        if (!default_keys_path.empty()) {
+            InputHandler default_ih(Path(default_keys_path), {}, &cmds);
+            auto default_map = default_ih.get_command_key_mappings();
+            CHECK(default_map.find("split_vertical") != default_map.end(), "keys.config must bind split_vertical");
+            CHECK(default_map.find("toggle_column_mode") != default_map.end(), "keys.config must bind toggle_column_mode");
+            CHECK(default_map.find("toggle_thumbnail_grid") != default_map.end(), "keys.config must bind toggle_thumbnail_grid");
+            CHECK(default_map.find("toggle_annotation_drawer") != default_map.end(), "keys.config must bind toggle_annotation_drawer");
+            CHECK(default_map.find("copy_markdown_notes") != default_map.end(), "keys.config must bind copy_markdown_notes");
+            CHECK(default_map.find("copy_bibtex") != default_map.end(), "keys.config must bind copy_bibtex");
+        }
     }
 
     // 6. M6: AnnotationDrawerFilterModel category + text filtering.

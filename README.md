@@ -40,8 +40,14 @@ This edition is independently modernized and maintained by [@Ctrlm0nster](https:
 │  🔍 OVERVIEW WINDOW         │ Right-click equations or citations to preview them in a   │
 │                             │ non-disruptive floating card without losing your place.  │
 ├─────────────────────────────┼──────────────────────────────────────────────────────────┤
-│  📏 VISUAL FOCUS RULER      │ Lock onto lines with a subtle focus bar and step line-by-│
-│                             │ line with j/k to eliminate fatigue in 2-column papers.   │
+│  📏 VISUAL FOCUS & COLUMNS  │ Focus ruler line stepping (`j/k`), plus smart column     │
+│                             │ reading mode (`C` / `H` / `L`) for multi-column papers.  │
+├─────────────────────────────┼──────────────────────────────────────────────────────────┤
+│  🪟 SPLIT PANE & GRID VIEW  │ In-app `QSplitter` panes (`wv`/`wh`), Vulkan page grid   │
+│                             │ (`T`), and a filterable annotation side drawer (`A`).    │
+├─────────────────────────────┼──────────────────────────────────────────────────────────┤
+│  📝 MARKDOWN & BIBTEX       │ Export TOC-grouped Markdown (`gm`), auto-extract DOI /   │
+│                             │ arXiv BibTeX (`gY`), and remember visual modes per file. │
 ├─────────────────────────────┼──────────────────────────────────────────────────────────┤
 │  ⌨️ VIM-STYLE NAVIGATION    │ Muscle-memory movement: local marks (ma), global marks   │
 │                             │ (mA), search history, and fuzzy chapter finding.         │
@@ -108,8 +114,13 @@ Sioyek is entirely keyboard-driven. Here are the most essential commands to get 
 | `mA` / `'A` | **Global Mark** | Set global mark `A` across your entire PDF library |
 | `t` | **Outline / TOC** | Fuzzy-searchable Table of Contents |
 | `/` | **Search** | Fuzzy search text (e.g., `/<10,25>keyword` searches pages 10–25) |
-| `F8` | **Dark Mode** | Invert colors for comfortable late-night reading |
-| `:` | **Command Palette**| Fuzzy-find and run any of Sioyek's 130+ internal commands |
+| `F8` | **Dark Mode** | Invert colors (automatically remembered per document; `Shift+F8` resets) |
+| `C` / `H` / `L` | **Column Mode** | Toggle smart column reading & step column-by-column in papers |
+| `wv` / `ww` / `wc` | **Split View** | Open side-by-side split pane, switch focus, or close split |
+| `T` | **Thumbnail Grid** | Open interactive Vulkan visual page grid (`hjkl` / click to jump) |
+| `A` | **Annot. Drawer** | Toggle filterable annotation & bookmark side drawer |
+| `gm` / `gY` | **Notes / BibTeX** | Copy TOC-grouped Markdown notes or extract DOI/arXiv BibTeX citation |
+| `:` | **Command Palette**| Fuzzy-find and run any of Sioyek's 140+ internal commands |
 
 👉 *For the complete exhaustive table, see the [Keybindings Reference Guide](docs/keybindings.md).*
 

@@ -34,8 +34,9 @@ Whether you are a new user getting started, a researcher customizing your daily 
 * **Smart Jump**: Jumping to unlinked figures, tables, and citations automatically.
 * **Portals**: Pinning distant equations or appendices in a synced side view.
 * **Overview Window**: Instant non-destructive reference peeking.
-* **Visual Ruler & Line Reading**: Focus assistance for dense two-column papers.
-* **Annotations & Highlights**: Multi-type semantic highlighting with SQLite & PDF export.
+* **Visual Ruler & Column Mode**: Line focus aid (`F7`) and smart multi-column paper reading (`C`, `H`, `L`).
+* **Split View & Thumbnail Grid**: In-app split panes (`wv` / `wh`) and Vulkan page overview grid (`T`).
+* **Annotations, Markdown & BibTeX**: Side drawer (`A`), Markdown export (`gm`), and DOI/arXiv BibTeX capture (`gY`).
 * **Presentation Mode**: Fullscreen slide presentation with page-turn navigation.
 
 ### 2. [⌨️ Keybindings Reference](keybindings.md)

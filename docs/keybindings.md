@@ -13,8 +13,9 @@ Sioyek uses modal, Vim-inspired keyboard shortcuts designed to let you navigate 
 - [Marks & Bookmarks](#marks--bookmarks)
 - [Highlights & Annotations](#highlights--annotations)
 - [Visual Ruler & Focus Aids](#visual-ruler--focus-aids)
+- [Multi-Column Reading Mode](#multi-column-reading-mode)
 - [Zoom & Display Controls](#zoom--display-controls)
-- [Window & Session Management](#window--session-management)
+- [Split View & Window Management](#window--session-management)
 - [Command Palette & Extensions](#command-palette--extensions)
 
 ---
@@ -123,6 +124,11 @@ Vim-style marks give you lightning-fast position anchors.
 | `gH` | `goto_highlight_g` | Search through all highlights across your whole library |
 | `gnh` | `goto_next_highlight` | Jump to next highlight in document |
 | `gNh` | `goto_prev_highlight` | Jump to previous highlight in document |
+| `A` | `toggle_annotation_drawer` | Open/close collapsible, filterable annotation & bookmark side drawer |
+| `gm` | `copy_markdown_notes` | Copy document highlights & bookmarks formatted as TOC-grouped Markdown |
+| `gM` | `export_markdown_notes` | Export document annotations to a Markdown (`.md`) file |
+| `gY` | `copy_bibtex` | Extract DOI / arXiv / PDF metadata and copy a BibTeX citation |
+| `gd` | `open_detected_doi` | Open detected DOI or arXiv link from first pages in browser |
 | `:` then `embed_annotations` | `embed_annotations` | Bake annotations directly into a standalone PDF file |
 
 ---
@@ -142,6 +148,19 @@ The visual ruler is an indispensable reading guide for dense, multi-column acade
 
 ---
 
+## Multi-Column Reading Mode {#multi-column-reading-mode}
+
+Smart column layout detection lets you read two-column and multi-column research papers at full zoom without manual horizontal panning.
+
+| Keybinding | Command | Description |
+| :--- | :--- | :--- |
+| `C` | `toggle_column_mode` | Enable/disable smart multi-column reading mode |
+| `L` | `next_column` | Step to next column on page (or top of next page) |
+| `H` | `prev_column` | Step to previous column on page (or bottom of previous page) |
+| `zc` | `fit_to_column_width` | Zoom cleanly to fit the active column width |
+
+---
+
 ## Zoom & Display Controls {#zoom--display-controls}
 
 | Keybinding | Command | Description |
@@ -150,9 +169,11 @@ The visual ruler is an indispensable reading guide for dense, multi-column acade
 | `-` | `zoom_out` | Zoom out |
 | `F9` | `fit_to_page_width` | Fit page width to screen |
 | `F10` | `fit_to_page_width_smart` | Fit page width ignoring margins (maximizes readability) |
-| `F8` | `toggle_dark_mode` | Toggle inverted dark mode |
-| `r` | `rotate_clockwise` | Rotate document 90° clockwise |
-| `R` | `rotate_counterclockwise` | Rotate document 90° counter-clockwise |
+| `F8` | `toggle_dark_mode` | Toggle inverted dark mode (remembered per document) |
+| `Shift+F8` | `clear_document_visual_overrides` | Reset per-document color, two-page, and rotation overrides |
+| `r` | `rotate_clockwise` | Rotate document 90° clockwise (remembered per document) |
+| `R` | `rotate_counterclockwise` | Rotate document 90° counter-clockwise (remembered per document) |
+| `T` | `toggle_thumbnail_grid` | Toggle Vulkan visual page thumbnail grid overlay (`hjkl`/arrows, `Enter` jump, `Esc` close) |
 | `F1` | `toggle_highlight` | Toggle visibility of link highlight boxes |
 | `F5` | `toggle_presentation_mode` | Toggle presentation mode (fits page, arrow keys advance slides) |
 | `F11` | `toggle_fullscreen` | Toggle borderless fullscreen |
@@ -167,6 +188,12 @@ The visual ruler is an indispensable reading guide for dense, multi-column acade
 | `Ctrl+o` | `open_document_embedded` | Open Sioyek's built-in fast fuzzy file browser |
 | `Ctrl+Shift+O` | `open_document_embedded_from_current_path` | Open fuzzy browser in current document directory |
 | `O` | `open_prev_doc` | Search and reopen recently opened documents |
+| `wv` | `split_vertical` | Split active view side-by-side in an in-app splitter pane |
+| `wh` | `split_horizontal` | Split active view top-and-bottom in an in-app splitter pane |
+| `ww` | `switch_split_pane` | Switch focus between active split panes |
+| `ws` | `toggle_split_sync` | Synchronize scroll offsets between split panes |
+| `wx` | `swap_split_panes` | Swap left/right or top/bottom pane order |
+| `wc` | `close_split` | Close secondary split pane |
 | `Ctrl+T` | `new_window` | Open a new Sioyek window |
 | `Ctrl+W` | `close_window` | Close current Sioyek window |
 | `q` | `quit` | Exit Sioyek |
@@ -178,5 +205,6 @@ The visual ruler is an indispensable reading guide for dense, multi-column acade
 | Keybinding | Action |
 | :--- | :--- |
 | `:` | Open interactive command palette with tab-completion for all internal commands |
+| `sioyek --get-state` | Query active window state as compact JSON from CLI/scripts without focusing window |
 | `F4` | Toggle SyncTeX mode (for LaTeX editor bidirectional sync) |
 | `F6` | Toggle mouse drag mode (pans page instead of selecting text) |

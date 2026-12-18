@@ -7,6 +7,26 @@ Upstream: https://github.com/ahrm/sioyek (ahrm and contributors)
 
 Current development packaging revision: 6. No release tag or public assets yet.
 
+- Add per-document persisted visual overrides (database schema v3 storing
+  color mode, two-page mode, and rotation in `opened_books` without losing
+  columns across periodic state updates) plus `clear_document_visual_overrides`.
+- Add TOC-grouped Markdown annotation export (`export_markdown_notes` /
+  `copy_markdown_notes`) and academic DOI/arXiv BibTeX extraction
+  (`copy_bibtex` / `open_detected_doi`).
+- Add smart multi-column reading mode (`toggle_column_mode`, `next_column`,
+  `prev_column`, `fit_to_column_width`) using stext line spans with luminance
+  column detection fallback.
+- Add non-focus-stealing `--get-state` CLI flag outputting compact JSON document
+  state (`page`, `two_page_mode`, `column_mode`, `highlight_count`,
+  `bookmark_count`, `color_mode`, zoom, offsets).
+- Add in-app `QSplitter` split view (`split_vertical`, `split_horizontal`,
+  `close_split`, `switch_split_pane`, `toggle_split_sync`, `swap_split_panes`)
+  with active pane borders and pane-local mouse/wheel coordinate mapping.
+- Add Vulkan visual page thumbnail grid overlay (`toggle_thumbnail_grid`) and
+  collapsible, filterable annotation/bookmark side drawer
+  (`toggle_annotation_drawer`) with inline note editing and default
+  keybindings in `keys.config`.
+
 - Default MuPDF's shared decoded-resource cache to 64 MiB to reduce retained
   memory while reading image-heavy PDFs. Set `mupdf_store_mib` and restart to
   tune the memory and page-revisit tradeoff. Add sequential page traversal and

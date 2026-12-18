@@ -164,14 +164,34 @@ Sioyek supports 26 distinct highlight types (`a` through `z`), each customizable
 ### Exporting Annotations
 By default, highlights and bookmarks are stored in Sioyek's high-performance SQLite database (`~/.local/share/sioyek/`), leaving your original PDF files pristine.
 
-If you need to send your annotated document to a colleague using Acrobat or iPad:
-1. Press `:` to open the command palette.
-2. Type `embed_annotations` and press Enter.
-3. Sioyek generates a standard PDF containing native PDF annotation layers compatible with all standard viewers.
+- **Collapsible Annotation & Bookmark Drawer (`A`)**: Press `A` (`toggle_annotation_drawer`) to open the side drawer to search highlights/bookmarks with fuzzy matching, filter by category or highlight letter, jump directly to items, edit notes inline, or delete entries.
+- **Markdown Notes Export (`gm` / `gM`)**: Copy TOC-grouped notes cleanly with `gm` (`copy_markdown_notes`) or save them to a `.md` file via `gM` (`export_markdown_notes`) for Obsidian, Logseq, or Zotero.
+- **BibTeX & DOI / arXiv Extraction (`gY` / `gd`)**: Automatically scan the first pages and PDF metadata to copy a formatted BibTeX citation (`gY`, `copy_bibtex`) or open the detected DOI / arXiv page (`gd`, `open_detected_doi`).
+- **Standard PDF Annotations (`embed_annotations`)**: Run `embed_annotations` from `:` to bake annotations directly into a portable PDF copy.
 
 ---
 
-## 9. Presentations & Dual Monitor Setups {#sec-presentations}
+## 9. Multi-Column Mode, Split View & Visual Grid {#sec-advanced-views}
+
+### Smart Multi-Column Reading (`C` / `H` / `L` / `zc`)
+- Press **`C`** (`toggle_column_mode`) to detect multi-column layouts per page automatically.
+- Use **`L`** (`next_column`) and **`H`** (`prev_column`) to advance cleanly column-by-column down and across pages, and **`zc`** (`fit_to_column_width`) to zoom snugly around the active column.
+
+### In-App Split View (`wv` / `wh` / `ww` / `ws` / `wx` / `wc`)
+- Press **`wv`** (`split_vertical`) for side-by-side panes or **`wh`** (`split_horizontal`) for top-and-bottom panes within one window.
+- Switch active pane focus by clicking or pressing **`ww`**, sync scroll positions with **`ws`**, swap panes with **`wx`**, and close the extra pane with **`wc`**.
+
+### Visual Page Thumbnail Grid (`T`)
+- Press **`T`** (`toggle_thumbnail_grid`) to inspect pages in a Vulkan-rendered visual grid.
+- Navigate with `h`/`j`/`k`/`l` or arrow keys, scroll rows with your mouse wheel, click or press `Enter` to jump, and press `Esc` or `q` to dismiss.
+
+### Per-Document Visual Overrides & CLI State
+- Color mode (`F8` / dark / custom / light), two-page mode, and rotation (`r` / `R`) are remembered automatically per document and cleared cleanly with **`Shift+F8`** (`clear_document_visual_overrides`).
+- Query active reading state from scripts and editor integrations without stealing focus using `sioyek --get-state`.
+
+---
+
+## 10. Presentations & Dual Monitor Setups {#sec-presentations}
 
 ### Presentation Mode (`F5`)
 Giving a talk from Beamer slides or PDF handouts?
