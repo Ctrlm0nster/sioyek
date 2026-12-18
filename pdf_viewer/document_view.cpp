@@ -2282,6 +2282,87 @@ bool DocumentView::is_two_page_mode() {
     return two_page_mode;
 }
 
+void DocumentView::toggle_column_reading_mode() {
+    column_reading_mode = !column_reading_mode;
+    if (column_reading_mode && current_document) {
+        int cp = std::max(0, get_center_page_number());
+        std::vector<ColumnSpan> cols = current_document->get_page_columns(cp);
+        if (!cols.empty()) {
+            float cur_center_x = -offset.x;
+            int best = 0;
+            float best_dist = std::abs(0.5f * (cols[0].x0 + cols[0].x1) - cur_center_x);
+            for (size_t i = 1; i < cols.size(); ++i) {
+                float d = std::abs(0.5f * (cols[i].x0 + cols[i].x1) - cur_center_x);
+                if (d < best_dist) {
+                    best_dist = d;
+                    best = static_cast<int>(i);
+                }
+            }
+            fit_to_column(cp, best, false);
+        }
+    }
+}
+
+bool DocumentView::is_column_reading_mode() const {
+    return column_reading_mode;
+}
+
+int DocumentView::get_current_column_index() const {
+    return current_column_index;
+}
+
+void DocumentView::fit_to_column(int page, int column_index, bool jump_to_top) {
+    if (!current_document || page < 0 || page >= current_document->num_pages()) return;
+    std::vector<ColumnSpan> cols = current_document->get_page_columns(page);
+    if (cols.empty()) return;
+
+    int clamped_col = std::clamp(column_index, 0, static_cast<int>(cols.size()) - 1);
+    current_column_index = clamped_col;
+    const ColumnSpan& col = cols[clamped_col];
+
+    float col_width = col.x1 - col.x0;
+    if (col_width > 1.0f && view_width > 0) {
+        float target_zoom = static_cast<float>(view_width) / (col_width * 1.06f);
+        set_zoom_level(target_zoom, false);
+    }
+    set_offset_x(-(col.x0 + col.x1) * 0.5f);
+
+    if (jump_to_top && zoom_level > 0.0f) {
+        float top_margin = static_cast<float>(view_height) / (2.0f * zoom_level) - 24.0f / zoom_level;
+        float target_y = col.top_y + std::max(0.0f, top_margin);
+        goto_offset_within_page(page, target_y);
+    }
+}
+
+void DocumentView::next_column() {
+    if (!current_document || current_document->num_pages() <= 0) return;
+    int cp = std::max(0, get_center_page_number());
+    std::vector<ColumnSpan> cols = current_document->get_page_columns(cp);
+    if (cols.empty()) return;
+
+    int next_col = current_column_index + 1;
+    if (next_col < static_cast<int>(cols.size())) {
+        fit_to_column(cp, next_col, true);
+    }
+    else if (cp + 1 < current_document->num_pages()) {
+        fit_to_column(cp + 1, 0, true);
+    }
+}
+
+void DocumentView::prev_column() {
+    if (!current_document || current_document->num_pages() <= 0) return;
+    int cp = std::max(0, get_center_page_number());
+    int prev_col = current_column_index - 1;
+    if (prev_col >= 0) {
+        fit_to_column(cp, prev_col, true);
+    }
+    else if (cp > 0) {
+        std::vector<ColumnSpan> prev_cols = current_document->get_page_columns(cp - 1);
+        int last_col = prev_cols.empty() ? 0 : static_cast<int>(prev_cols.size()) - 1;
+        fit_to_column(cp - 1, last_col, true);
+    }
+}
+
 void DocumentView::set_page_space_x(float space_x) {
     page_space_x = space_x;
 }

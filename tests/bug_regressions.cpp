@@ -1,9 +1,12 @@
+#include <QCommandLineParser>
 #include <QCoreApplication>
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
+#include <QStandardItem>
+#include <QStandardItemModel>
 #include <QTemporaryDir>
 #include <QTimer>
 
@@ -12,6 +15,7 @@
 #include <cstdlib>
 #include <fstream>
 #include <iostream>
+#include <memory>
 #include <stdexcept>
 #include <string>
 #include <vector>
@@ -29,6 +33,7 @@
 #include "main_widget.h"
 #include "path.h"
 #include "pdf_renderer.h"
+#include "ui.h"
 #include "utils.h"
 #include "vulkan_canvas.h"
 
@@ -44,7 +49,7 @@
 
 // Globals normally defined in main.cpp
 std::string APPLICATION_VERSION = "3.0.0-dev";
-int DATABASE_VERSION = 2;
+int DATABASE_VERSION = 3;
 std::wstring APPLICATION_NAME = L"sioyek";
 std::string LOG_FILE_NAME = "sioyek_log.txt";
 std::ofstream LOG_FILE;
@@ -1128,6 +1133,217 @@ static void test_boost_fixes() {
     }
 }
 
+static void test_new_features_m1_m6() {
+    QTemporaryDir tmp;
+    CHECK(tmp.isValid(), "Temporary directory for M1-M6 tests should be valid");
+
+    // 1. M1: Database migration v2 -> v3 preserves existing data and visual overrides survive update_book.
+    {
+        const std::wstring local_path = tmp.filePath("v2_local.db").toStdWString();
+        const std::wstring global_path = tmp.filePath("v2_shared.db").toStdWString();
+
+        sqlite3* raw_local = nullptr;
+        CHECK(sqlite3_open(tmp.filePath("v2_local.db").toUtf8().constData(), &raw_local) == SQLITE_OK,
+              "Create raw v2 local.db");
+        sqlite3_exec(raw_local, "CREATE TABLE document_hash (path TEXT PRIMARY KEY, hash TEXT);", nullptr, nullptr, nullptr);
+        sqlite3_close(raw_local);
+
+        sqlite3* raw_global = nullptr;
+        CHECK(sqlite3_open(tmp.filePath("v2_shared.db").toUtf8().constData(), &raw_global) == SQLITE_OK,
+              "Create raw v2 shared.db");
+        const char* v2_schema =
+            "CREATE TABLE opened_books (id INTEGER PRIMARY KEY AUTOINCREMENT, path TEXT UNIQUE, zoom_level REAL, offset_x REAL, offset_y REAL, last_access_time TEXT, document_name TEXT);"
+            "CREATE TABLE marks (id INTEGER PRIMARY KEY AUTOINCREMENT, document_path TEXT, symbol CHAR(1), offset_y REAL, modification_time TEXT, uuid TEXT);"
+            "CREATE TABLE bookmarks (id INTEGER PRIMARY KEY AUTOINCREMENT, document_path TEXT, desc TEXT, offset_y REAL, modification_time TEXT, uuid TEXT, begin_x REAL, begin_y REAL, end_x REAL, end_y REAL, color_r REAL, color_g REAL, color_b REAL, font_size REAL, font_face TEXT);"
+            "CREATE TABLE highlights (id INTEGER PRIMARY KEY AUTOINCREMENT, document_path TEXT, desc TEXT, type CHAR(1), offset_y REAL, begin_x REAL, begin_y REAL, end_x REAL, end_y REAL, modification_time TEXT, uuid TEXT, text_annot TEXT);"
+            "CREATE TABLE links (id INTEGER PRIMARY KEY AUTOINCREMENT, src_document TEXT, dst_document TEXT, src_offset_y REAL, dst_offset_x REAL, dst_offset_y REAL, dst_zoom_level REAL, modification_time TEXT, uuid TEXT, src_offset_x REAL);"
+            "INSERT INTO opened_books (path, zoom_level, offset_x, offset_y, last_access_time, document_name) VALUES ('hash_v2', 1.25, 10.0, 20.0, '2026-01-01', 'paper.pdf');"
+            "PRAGMA user_version = 2;";
+        CHECK(sqlite3_exec(raw_global, v2_schema, nullptr, nullptr, nullptr) == SQLITE_OK,
+              "Populate v2 schema and user_version = 2");
+        sqlite3_close(raw_global);
+
+        DatabaseManager db;
+        CHECK(db.open(local_path, global_path), "DatabaseManager::open v2 db");
+        db.ensure_database_compatibility(local_path, global_path);
+        db.ensure_schema_compatibility();
+        CHECK(db.get_version() == 3, "Database must migrate from v2 to v3");
+
+        DocumentVisualOverrides ov;
+        ov.color_mode = "custom";
+        ov.two_page_mode = true;
+        ov.rotation_index = 2;
+        CHECK(db.update_book_visual_overrides("hash_v2", ov), "update_book_visual_overrides should succeed");
+
+        // Regular periodic update_book must preserve visual override columns cleanly.
+        CHECK(db.update_book("hash_v2", 2.0f, 55.0f, 75.0f), "update_book should succeed");
+
+        DocumentVisualOverrides loaded;
+        CHECK(db.select_book_visual_overrides("hash_v2", loaded),
+              "select_book_visual_overrides should succeed");
+        CHECK(loaded.color_mode == std::optional<std::string>("custom"),
+              "color_mode override must survive update_book");
+        CHECK(loaded.two_page_mode == std::optional<bool>(true),
+              "two_page_mode override must survive update_book");
+        CHECK(loaded.rotation_index == std::optional<int>(2),
+              "rotation_index override must survive update_book");
+
+        CHECK(db.clear_book_visual_overrides("hash_v2"), "clear_book_visual_overrides should succeed");
+        DocumentVisualOverrides cleared;
+        bool had_cleared = db.select_book_visual_overrides("hash_v2", cleared);
+        CHECK(had_cleared && !cleared.color_mode.has_value() &&
+              !cleared.two_page_mode.has_value() && !cleared.rotation_index.has_value(),
+              "clear_book_visual_overrides must reset override columns to NULL");
+    }
+
+    // 2. M1: DOI / arXiv citation identifier extraction and BibTeX serialization.
+    {
+        ExtractedCitation cit = extract_citation_identifiers(
+            L"Proceedings Example\nDOI: https://doi.org/10.1145/3290605.3300233.\nPreprint at arXiv:2301.07041v2.");
+        CHECK(cit.doi == "10.1145/3290605.3300233", "DOI extraction should strip trailing punctuation");
+        CHECK(cit.arxiv_id == "2301.07041v2", "arXiv identifier extraction should preserve version");
+
+        cit.title = L"Research Viewer Architecture";
+        cit.author = L"Ada Lovelace";
+        cit.year = "2026";
+        std::wstring bib = format_bibtex_entry(cit, L"fallback.pdf");
+        CHECK(bib.find(L"@article{") != std::wstring::npos, "BibTeX entry should start with @article");
+        CHECK(bib.find(L"doi = {10.1145/3290605.3300233}") != std::wstring::npos, "BibTeX should include DOI");
+        CHECK(bib.find(L"eprint = {2301.07041v2}") != std::wstring::npos, "BibTeX should include arXiv eprint");
+        CHECK(bib.find(L"title = {Research Viewer Architecture}") != std::wstring::npos, "BibTeX should include title");
+    }
+
+    // 3. M1/M2/M6: Document Markdown export, column detection, UUID bookmark lookup.
+    {
+        const std::wstring l_path = tmp.filePath("feat_l.db").toStdWString();
+        const std::wstring g_path = tmp.filePath("feat_g.db").toStdWString();
+        DatabaseManager db;
+        CHECK(db.open(l_path, g_path), "DB open for M1-M6 Document tests");
+        db.ensure_database_compatibility(l_path, g_path);
+        fz_context* ctx = fz_new_context(nullptr, nullptr, FZ_STORE_DEFAULT);
+        CHECK(ctx != nullptr, "fz_new_context for feature tests");
+        fz_register_document_handlers(ctx);
+        {
+            CachedChecksummer checksummer({});
+            DocumentManager dm(ctx, &db, &checksummer);
+            Document* d = dm.get_document(L"nonexistent_md_doc.pdf");
+            std::string hl_uuid = d->add_highlight(L"Important theorem statement", {}, {10.0f, 50.0f}, {90.0f, 65.0f}, 'a');
+            d->update_highlight_add_text_annotation(hl_uuid, L"Check proof step");
+            std::string bm_uuid = d->add_bookmark(L"Key section note", 120.0f);
+            CHECK(d->find_bookmark_index_with_uuid(bm_uuid) == 0,
+                  "find_bookmark_index_with_uuid should locate inserted bookmark");
+
+            std::wstring md = d->export_annotations_markdown();
+            CHECK(md.find(L"Important theorem statement") != std::wstring::npos,
+                  "Markdown export should include highlight snippet");
+            CHECK(md.find(L"Check proof step") != std::wstring::npos,
+                  "Markdown export should include highlight note");
+            CHECK(md.find(L"Key section note") != std::wstring::npos,
+                  "Markdown export should include bookmark description");
+
+            DocumentView view(&db, &dm, &checksummer);
+            view.toggle_column_reading_mode();
+            CHECK(view.is_column_reading_mode(), "toggle_column_reading_mode should enable column mode");
+            view.next_column();
+            view.prev_column();
+            view.fit_to_column(0, 0, true);
+            CHECK(std::isfinite(view.get_zoom_level()) && std::isfinite(view.get_offset_x()) && std::isfinite(view.get_offset_y()),
+                  "Column navigation on empty/unopened doc must remain finite");
+
+            // Check multi-column detection on tutorial.pdf if present in build resources or repo root.
+            std::wstring tutorial_path;
+            for (const QString& candidate : {QString("resources/tutorial.pdf"), QString("tutorial.pdf"), QString("../../tutorial.pdf")}) {
+                if (QFile::exists(candidate)) {
+                    tutorial_path = QFileInfo(candidate).absoluteFilePath().toStdWString();
+                    break;
+                }
+            }
+            if (!tutorial_path.empty()) {
+                Document* tut = dm.get_document(tutorial_path);
+                CHECK(tut->open(true), "tutorial.pdf should open synchronously for column test");
+                auto cols = tut->get_page_columns(0);
+                CHECK(!cols.empty() && cols[0].x1 > cols[0].x0,
+                      "Document::get_page_columns(0) on tutorial.pdf should return non-empty valid ColumnSpan");
+                view.open_document(tutorial_path);
+                view.on_view_size_change(1000, 800);
+                view.fit_to_column(0, 0, true);
+                CHECK(view.get_zoom_level() > 0.0f && std::isfinite(view.get_offset_x()),
+                      "fit_to_column on tutorial.pdf must compute valid zoom and x offset");
+            }
+        }
+        fz_drop_context(ctx);
+    }
+
+    // 4. M3: CLI parser accepts --get-state option cleanly.
+    {
+        std::unique_ptr<QCommandLineParser> parser(get_command_line_parser());
+        CHECK(parser->parse({"sioyek", "--get-state"}),
+              "Command line parser should accept --get-state");
+        CHECK(parser->isSet("get-state"),
+              "Command line parser should mark get-state as set");
+    }
+
+    // 5. M1-M6 CommandManager registrations exist.
+    {
+        ConfigManager cm(Path(L""), Path(L""), {});
+        CommandManager cmds(&cm);
+        const char* expected_cmds[] = {
+            "export_markdown_notes",
+            "copy_markdown_notes",
+            "copy_bibtex",
+            "open_detected_doi",
+            "clear_document_visual_overrides",
+            "toggle_column_mode",
+            "next_column",
+            "prev_column",
+            "fit_to_column_width",
+            "split_vertical",
+            "split_horizontal",
+            "close_split",
+            "switch_split_pane",
+            "toggle_split_sync",
+            "swap_split_panes",
+            "toggle_thumbnail_grid",
+            "toggle_annotation_drawer"
+        };
+        for (const char* cname : expected_cmds) {
+            CHECK(cmds.get_command_with_name(nullptr, cname) != nullptr,
+                  (std::string("Command should be registered: ") + cname).c_str());
+        }
+    }
+
+    // 6. M6: AnnotationDrawerFilterModel category + text filtering.
+    {
+        QStandardItemModel model;
+        auto add_row = [&](bool is_hl, char type_char, const QString& text) {
+            QStandardItem* it = new QStandardItem(text);
+            it->setData(is_hl, AnnotationDrawerWidget::RoleIsHighlight);
+            it->setData(static_cast<int>(type_char), AnnotationDrawerWidget::RoleTypeChar);
+            model.appendRow(it);
+        };
+        add_row(true, 'a', "p.1 [a] Vulkan render graph");
+        add_row(true, 'b', "p.2 [b] Memory allocator details");
+        add_row(false, 0, "p.3 [BM] Vulkan conclusion bookmark");
+
+        AnnotationDrawerFilterModel filter(false);
+        filter.setSourceModel(&model);
+        CHECK(filter.rowCount() == 3, "CategoryAll with empty text should show 3 rows");
+
+        filter.set_category_filter(AnnotationDrawerFilterModel::CategoryHighlightsOnly);
+        CHECK(filter.rowCount() == 2, "CategoryHighlightsOnly should exclude bookmarks");
+
+        filter.set_category_filter(AnnotationDrawerFilterModel::CategoryBookmarksOnly);
+        CHECK(filter.rowCount() == 1, "CategoryBookmarksOnly should show only bookmarks");
+
+        filter.set_category_filter(AnnotationDrawerFilterModel::CategoryHighlightType, 'b');
+        CHECK(filter.rowCount() == 1, "CategoryHighlightType 'b' should show only type b");
+
+        filter.set_category_filter(AnnotationDrawerFilterModel::CategoryAll);
+        filter.setFilterCustom("Vulkan");
+        CHECK(filter.rowCount() == 2, "Combined text filter 'Vulkan' should match highlight + bookmark");
+    }
+}
+
 int main(int argc, char** argv) {
     QCoreApplication app(argc, argv);
 
@@ -1143,6 +1359,7 @@ int main(int argc, char** argv) {
     test_batch6_bugs();
     test_cpu_hotspot_optimizations();
     test_boost_fixes();
+    test_new_features_m1_m6();
 
     if (failures > 0) {
         if (std::fwide(stderr, 0) > 0) {

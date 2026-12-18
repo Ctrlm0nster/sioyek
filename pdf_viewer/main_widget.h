@@ -40,7 +40,9 @@ class QTimer;
 class QDragEvent;
 class QDropEvent;
 class QScrollBar;
+class QSplitter;
 class QTextToSpeech;
+class AnnotationDrawerWidget;
 class QStringListModel;
 class QLabel;
 class TouchTextSelectionButtons;
@@ -298,7 +300,11 @@ public:
     std::optional<PagelessDocumentRect> last_focused_rect = {};
 
     PdfViewWidget* render_widget = nullptr;
+    PdfViewWidget* split_render_widget = nullptr;
     PdfViewWidget* helper_render_widget_ = nullptr;
+    QSplitter* root_splitter = nullptr;
+    QSplitter* view_splitter = nullptr;
+    AnnotationDrawerWidget* annotation_drawer = nullptr;
     QScrollBar* scroll_bar = nullptr;
 
     QJsonDocument commands_doc_json_document;
@@ -314,8 +320,11 @@ public:
     int last_performed_command_num_repeats = 0;
 
     DocumentView* main_document_view = nullptr;
+    DocumentView* split_document_view = nullptr;
     ScratchPad* scratchpad = nullptr;
     DocumentView* helper_document_view_ = nullptr;
+    bool split_sync_enabled = false;
+    std::optional<std::pair<std::wstring, float>> last_synced_primary_pos = {};
 
     // A stack of widgets to be displayed (e.g. the bookmark menu or the touch main menu).
     // only the top widget is visible. When a widget is popped, the previous widget in the stack
@@ -449,6 +458,8 @@ public:
 
     // In mouse drag mode, we use the mouse to drag the document around
     bool mouse_drag_mode = false;
+    bool is_applying_doc_overrides = false;
+    bool has_active_doc_color_override = false;
 
     // In synctex mode right clicking on a document will jump to the corresponding latex file
     // (assuming `inverse_search_command` is properly configured)
@@ -1127,6 +1138,34 @@ public:
     void toggle_fastread();
     void export_json(std::wstring json_file_path);
     void import_json(std::wstring json_file_path);
+    void export_markdown_notes(std::wstring md_file_path);
+    void copy_markdown_notes();
+    void copy_bibtex();
+    void open_detected_doi();
+    void apply_document_visual_overrides();
+    void save_document_visual_overrides();
+    void clear_document_visual_overrides();
+    void toggle_column_reading_mode();
+    void next_column();
+    void prev_column();
+    void fit_to_column_width();
+    bool is_split_active() const;
+    int get_active_view_width() const;
+    int get_active_view_height() const;
+    QPoint map_to_active_render_widget(QPoint main_widget_pos) const;
+    bool focus_pane_at_pos(QPoint main_widget_pos);
+    void update_split_focus_indicators();
+    void handle_split_view(Qt::Orientation orientation);
+    void close_split();
+    void switch_split_pane();
+    void toggle_split_sync();
+    void swap_split_panes();
+    void sync_split_pane_if_needed();
+    void toggle_thumbnail_grid();
+    void close_thumbnail_grid(bool jump_to_selected);
+    void toggle_annotation_drawer();
+    void refresh_annotation_drawer(bool force = false);
+    size_t compute_annotation_drawer_signature(Document* d) const;
     bool does_current_widget_consume_quicktap_event();
     bool is_moving_annotations();
     PdfViewWidget* helper_render_widget();

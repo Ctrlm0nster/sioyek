@@ -21,6 +21,7 @@
 
 #include "book.h"
 #include "coordinates.h"
+#include "utils.h"
 
 /**
  * @file document.h
@@ -78,6 +79,17 @@ public:
 struct CachedPageIndex {
     std::wstring text;                          ///< Unicode string representation of page contents.
     std::vector<PagelessDocumentRect> rects;    ///< Bounding rectangles corresponding to characters in text.
+};
+
+/**
+ * @brief Horizontal and vertical bounds of a detected text column on a page.
+ * Horizontal coordinates are centered relative to page center (matching AbsoluteDocumentPos::x).
+ */
+struct ColumnSpan {
+    float x0 = 0.0f;
+    float x1 = 0.0f;
+    float top_y = 0.0f;
+    float bottom_y = 0.0f;
 };
 
 /**
@@ -146,6 +158,7 @@ private:
     std::vector<std::pair<int, fz_pixmap*>> cached_small_pixmaps;
     std::map<int, std::optional<std::string>> cached_fastread_highlights;
     std::unordered_map<int, std::vector<PagelessDocumentRect>> cached_highlighted_character_masks;
+    std::unordered_map<int, std::vector<struct ColumnSpan>> cached_page_columns;
     PdfLink merge_links(const std::vector<PdfLink>& links_to_merge);
 
     fz_context* context = nullptr;
@@ -227,6 +240,7 @@ private:
     void clear_toc_node(TocNode* node);
     int find_highlight_index_with_uuid(const std::string& uuid);
 public:
+    int find_bookmark_index_with_uuid(const std::string& uuid) const;
     fz_document* doc = nullptr;
     std::wstring detected_paper_name = L"";
 
@@ -567,6 +581,10 @@ public:
     QJsonArray get_highlights_json();
     QJsonArray get_portals_json();
     QJsonArray get_marks_json();
+    std::wstring get_metadata_value(const char* key) const;
+    std::wstring export_annotations_markdown(const std::wstring& display_title = L"") const;
+    ExtractedCitation extract_citation_metadata();
+    std::vector<ColumnSpan> get_page_columns(int page);
 
     std::wstring get_detected_paper_name_if_exists();
     std::wstring& get_super_fast_search_index();

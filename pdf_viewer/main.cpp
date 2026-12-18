@@ -22,6 +22,8 @@
 #include <qurlquery.h>
 #include <qquickwindow.h>
 #include <qqml.h>
+#include <qjsondocument.h>
+#include <qlocalsocket.h>
 
 #include <mupdf/fitz.h>
 
@@ -50,7 +52,7 @@
 
 
 std::string APPLICATION_VERSION = "3.0.0-dev";
-int DATABASE_VERSION = 2;
+int DATABASE_VERSION = 3;
 std::wstring APPLICATION_NAME = L"sioyek";
 std::string LOG_FILE_NAME = "sioyek_log.txt";
 std::ofstream LOG_FILE;
@@ -433,6 +435,22 @@ MainWidget* handle_args(const QStringList& arguments, QLocalSocket* origin=nullp
         target_window->execute_macro_from_origin(command_string.toStdWString(), origin);
     }
 
+    if (parser->isSet("get-state")) {
+        if (target_window) {
+            QByteArray state_bytes = QJsonDocument(target_window->get_json_state()).toJson(QJsonDocument::Compact);
+            state_bytes.append('\n');
+            if (origin && origin->isOpen()) {
+                origin->write(state_bytes);
+                origin->flush();
+                origin->waitForBytesWritten(1000);
+            }
+            else {
+                std::cout << state_bytes.constData();
+            }
+        }
+        return target_window;
+    }
+
     // if no file is specified, use the previous file
     if (pdf_file_name == L"" && (windows[0]->doc() != nullptr)) {
         if (target_window->doc()) {
@@ -581,7 +599,7 @@ int main(int argc, char* args[]) {
     RunGuard guard(QString::fromStdString(instance_name_string));
     if (!guard.isPrimary()) {
         QStringList sent_args = convert_arguments(app.arguments());
-        bool should_wait = parser->isSet("wait-for-response");
+        bool should_wait = parser->isSet("wait-for-response") || parser->isSet("get-state");
         std::string res = guard.sendMessage(serialize_string_array(sent_args), should_wait);
         std::wcout << utf8_decode(res);
         return 0;
@@ -686,7 +704,7 @@ int main(int argc, char* args[]) {
     if (guard.isPrimary()) {
         QObject::connect(&guard, &RunGuard::messageReceived, [&main_widget](const QByteArray& message, QLocalSocket* socket) {
             QStringList args = deserialize_string_array(message);
-            bool nofocus = args.indexOf("--nofocus") != -1;
+            bool nofocus = args.indexOf("--nofocus") != -1 || args.indexOf("--get-state") != -1;
             MainWidget* target = handle_args(args, socket);
             if (!nofocus) {
                 if (target) {

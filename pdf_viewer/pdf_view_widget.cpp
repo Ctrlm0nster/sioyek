@@ -1374,6 +1374,11 @@ bool PdfViewWidget::are_visible_pages_rendered() {
 
 void PdfViewWidget::my_render() {
 
+    if (thumbnail_grid_active && valid_document() && !is_helper) {
+        render_thumbnail_grid();
+        return;
+    }
+
     beginGpuSection();
     disable(Gpu::CullFace);
     disable(Gpu::Blend);
@@ -2051,6 +2056,285 @@ void PdfViewWidget::my_render() {
     }
     endGpuSection();
 
+    if (is_in_split_view) {
+        QPainter* painter = overlayPainter();
+        if (painter) {
+            QPen border_pen(split_pane_active ? QColor(80, 170, 255) : QColor(90, 90, 90));
+            border_pen.setWidth(split_pane_active ? 3 : 1);
+            painter->setPen(border_pen);
+            painter->setBrush(Qt::NoBrush);
+            painter->drawRect(1, 1, std::max(0, width() - 2), std::max(0, height() - 2));
+        }
+    }
+
+}
+
+void PdfViewWidget::set_split_pane_state(bool in_split, bool is_active) {
+    is_in_split_view = in_split;
+    split_pane_active = is_active;
+}
+
+PdfViewWidget::ThumbnailGridLayout PdfViewWidget::compute_thumbnail_grid_layout(int num_pages) const {
+    ThumbnailGridLayout layout;
+    const int view_w = std::max(1, width());
+    const int view_h = std::max(1, height());
+    layout.gap = 16;
+    layout.margin_top = 40;
+    layout.label_h = 24;
+    layout.cols = std::clamp((view_w - 32) / 210, 2, 6);
+    const int avail_w = std::max(120, view_w - 32 - layout.gap * (layout.cols - 1));
+    layout.cell_w = avail_w / layout.cols;
+    layout.margin_x = std::max(8, (view_w - (layout.cols * layout.cell_w + (layout.cols - 1) * layout.gap)) / 2);
+    const int thumb_body_h = static_cast<int>(layout.cell_w * 1.32f);
+    layout.cell_h = std::max(90, thumb_body_h + layout.label_h);
+    layout.visible_rows = std::max(1, (view_h - layout.margin_top - 12) / (layout.cell_h + layout.gap));
+    layout.total_rows = std::max(1, (num_pages + layout.cols - 1) / layout.cols);
+    const int max_start_row = std::max(0, layout.total_rows - layout.visible_rows);
+    layout.start_row = std::clamp(thumbnail_scroll_row, 0, max_start_row);
+    return layout;
+}
+
+void PdfViewWidget::set_thumbnail_grid_active(bool active) {
+    thumbnail_grid_active = active;
+    if (active && valid_document()) {
+        int num_pages = doc()->num_pages();
+        if (num_pages > 0) {
+            thumbnail_selected_page = std::clamp(document_view->get_center_page_number(), 0, num_pages - 1);
+            ThumbnailGridLayout layout = compute_thumbnail_grid_layout(num_pages);
+            int sel_row = thumbnail_selected_page / layout.cols;
+            thumbnail_scroll_row = std::clamp(sel_row - layout.visible_rows / 2, 0, std::max(0, layout.total_rows - layout.visible_rows));
+        }
+        else {
+            thumbnail_selected_page = 0;
+            thumbnail_scroll_row = 0;
+        }
+    }
+    update();
+}
+
+void PdfViewWidget::set_thumbnail_selected_page(int page) {
+    if (!valid_document()) return;
+    int num_pages = doc()->num_pages();
+    if (num_pages <= 0) return;
+    thumbnail_selected_page = std::clamp(page, 0, num_pages - 1);
+    ThumbnailGridLayout layout = compute_thumbnail_grid_layout(num_pages);
+    int sel_row = thumbnail_selected_page / layout.cols;
+    if (sel_row < layout.start_row) {
+        thumbnail_scroll_row = sel_row;
+    }
+    else if (sel_row >= layout.start_row + layout.visible_rows) {
+        thumbnail_scroll_row = sel_row - layout.visible_rows + 1;
+    }
+    update();
+}
+
+void PdfViewWidget::move_thumbnail_selection(int delta_col, int delta_row) {
+    if (!valid_document()) return;
+    int num_pages = doc()->num_pages();
+    if (num_pages <= 0) return;
+    ThumbnailGridLayout layout = compute_thumbnail_grid_layout(num_pages);
+    int next_page = thumbnail_selected_page + delta_col + delta_row * layout.cols;
+    set_thumbnail_selected_page(next_page);
+}
+
+void PdfViewWidget::scroll_thumbnail_grid(int delta_rows) {
+    if (!valid_document()) return;
+    int num_pages = doc()->num_pages();
+    if (num_pages <= 0) return;
+    ThumbnailGridLayout layout = compute_thumbnail_grid_layout(num_pages);
+    int max_start = std::max(0, layout.total_rows - layout.visible_rows);
+    thumbnail_scroll_row = std::clamp(layout.start_row + delta_rows, 0, max_start);
+    update();
+}
+
+std::optional<int> PdfViewWidget::thumbnail_page_at_pos(QPoint local_pos) {
+    if (!thumbnail_grid_active || !valid_document()) return {};
+    int num_pages = doc()->num_pages();
+    if (num_pages <= 0) return {};
+    ThumbnailGridLayout layout = compute_thumbnail_grid_layout(num_pages);
+
+    int x = local_pos.x() - layout.margin_x;
+    int y = local_pos.y() - layout.margin_top;
+    if (x < 0 || y < 0) return {};
+
+    int step_x = layout.cell_w + layout.gap;
+    int step_y = layout.cell_h + layout.gap;
+    int col = x / step_x;
+    int vis_row = y / step_y;
+    if (col < 0 || col >= layout.cols) return {};
+    if ((x % step_x) >= layout.cell_w) return {};
+    if ((y % step_y) >= layout.cell_h) return {};
+
+    int page = (layout.start_row + vis_row) * layout.cols + col;
+    if (page < 0 || page >= num_pages) return {};
+    return page;
+}
+
+void PdfViewWidget::render_thumbnail_grid() {
+    Document* target_doc = doc();
+    if (!target_doc || width() <= 0 || height() <= 0) return;
+    const int num_pages = target_doc->num_pages();
+    if (num_pages <= 0) return;
+
+    const ThumbnailGridLayout layout = compute_thumbnail_grid_layout(num_pages);
+    thumbnail_scroll_row = layout.start_row;
+    const int view_w = std::max(1, width());
+    const int view_h = std::max(1, height());
+    const std::wstring& doc_path = target_doc->get_path();
+    const bool should_render_annots = target_doc->should_render_pdf_annotations();
+    const float dpr_f = static_cast<float>(devicePixelRatioF());
+    const float thumb_area_h = static_cast<float>(std::max(32, layout.cell_h - layout.label_h));
+    const float thumb_area_w = static_cast<float>(layout.cell_w);
+
+    const int first_page = layout.start_row * layout.cols;
+    const int max_vis_rows = layout.visible_rows + 1;
+    const int last_page = std::min(num_pages, first_page + max_vis_rows * layout.cols);
+
+    beginGpuSection();
+    disable(Gpu::CullFace);
+    disable(Gpu::Blend);
+    bindVertexLayout(vertex_array_object);
+    bind_default();
+    clear_background_color();
+
+    struct DrawnThumbCell {
+        int page;
+        QRect cell_rect;
+        QRect image_rect;
+        QRect label_rect;
+    };
+    std::vector<DrawnThumbCell> drawn_cells;
+    drawn_cells.reserve(static_cast<size_t>(std::max(0, last_page - first_page)));
+
+    constexpr int MAX_THUMBNAIL_DISPATCH_PER_FRAME = 12;
+    int dispatched_misses = 0;
+    bool any_pending = false;
+
+    for (int page = first_page; page < last_page; ++page) {
+        int idx_in_grid = page - first_page;
+        int vis_row = idx_in_grid / layout.cols;
+        int col = idx_in_grid % layout.cols;
+
+        int cell_x = layout.margin_x + col * (layout.cell_w + layout.gap);
+        int cell_y = layout.margin_top + vis_row * (layout.cell_h + layout.gap);
+        if (cell_y >= view_h) continue;
+
+        float pw = target_doc->get_page_width(page);
+        float ph = target_doc->get_page_height(page);
+        if (pw <= 0.0f || ph <= 0.0f) {
+            pw = 100.0f;
+            ph = 140.0f;
+        }
+        if (rotation_index % 2 == 1) {
+            std::swap(pw, ph);
+        }
+
+        float scale = std::min(thumb_area_w / pw, thumb_area_h / ph);
+        float thumb_zoom = std::clamp(std::round(scale * 50.0f) / 50.0f, 0.05f, 1.0f);
+
+        int draw_w = std::max(16, static_cast<int>(std::round(pw * scale)));
+        int draw_h = std::max(16, static_cast<int>(std::round(ph * scale)));
+        int img_x = cell_x + (layout.cell_w - draw_w) / 2;
+        int img_y = cell_y + (static_cast<int>(thumb_area_h) - draw_h) / 2;
+
+        DrawnThumbCell info;
+        info.page = page;
+        info.cell_rect = QRect(cell_x, cell_y, layout.cell_w, layout.cell_h);
+        info.image_rect = QRect(img_x, img_y, draw_w, draw_h);
+        info.label_rect = QRect(cell_x, cell_y + layout.cell_h - layout.label_h, layout.cell_w, layout.label_h);
+        drawn_cells.push_back(info);
+
+        NormalizedWindowRect win_rect;
+        win_rect.x0 = (2.0f * static_cast<float>(img_x)) / static_cast<float>(view_w) - 1.0f;
+        win_rect.x1 = (2.0f * static_cast<float>(img_x + draw_w)) / static_cast<float>(view_w) - 1.0f;
+        win_rect.y0 = 1.0f - (2.0f * static_cast<float>(img_y)) / static_cast<float>(view_h);
+        win_rect.y1 = 1.0f - (2.0f * static_cast<float>(img_y + draw_h)) / static_cast<float>(view_h);
+
+        float quad_verts[8];
+        rect_to_quad(win_rect, quad_verts);
+
+        RenderHandle texture = 0;
+        bool exact = false;
+        int rw = 0;
+        int rh = 0;
+        bool already_cached = pdf_renderer->is_page_rendered(doc_path, page, should_render_annots, -1, 1, 1, thumb_zoom, dpr_f);
+        if (already_cached || dispatched_misses < MAX_THUMBNAIL_DISPATCH_PER_FRAME) {
+            texture = pdf_renderer->find_rendered_page(doc_path, page, should_render_annots, -1, 1, 1, thumb_zoom, dpr_f, &rw, &rh, &exact);
+            if (!already_cached && !exact) {
+                ++dispatched_misses;
+                any_pending = true;
+            }
+        }
+        else {
+            any_pending = true;
+        }
+
+        if (texture != 0) {
+            bind_program(ColorPalette::None);
+            bindTexture(Gpu::Texture2D, texture);
+        }
+        else {
+            float placeholder[3] = { 0.88f, 0.89f, 0.92f };
+            std::array<float, 3> bg = cc3(placeholder);
+            useProgram(scene_resources.highlight_program);
+            uniform1f(scene_resources.highlight_opacity_uniform_location, 1.0f);
+            uniform3fv(scene_resources.highlight_color_uniform_location, 1, &bg[0]);
+        }
+
+        enableAttribute(0);
+        enableAttribute(1);
+        bindBuffer(Gpu::ArrayBuffer, scene_resources.uv_buffer_object);
+        bufferData(Gpu::ArrayBuffer, sizeof(g_quad_uvs), rotation_uvs[rotation_index], Gpu::DynamicDraw);
+        bindBuffer(Gpu::ArrayBuffer, scene_resources.vertex_buffer_object);
+        bufferData(Gpu::ArrayBuffer, sizeof(quad_verts), quad_verts, Gpu::DynamicDraw);
+        drawArrays(Gpu::TriangleStrip, 0, 4);
+    }
+
+    waiting_for_visible_raster |= any_pending;
+    endGpuSection();
+
+    if (QPainter* painter = overlayPainter()) {
+        QFont thumb_font = painter->font();
+        int base_pt = thumb_font.pointSize() > 0 ? thumb_font.pointSize() : 10;
+        thumb_font.setPointSize(std::max(9, base_pt));
+        painter->setFont(thumb_font);
+
+        const QRect header_rect(0, 6, view_w, 28);
+        painter->fillRect(QRect(0, 0, view_w, 36), QColor(20, 22, 28, 220));
+        painter->setPen(QColor(235, 240, 248));
+        painter->drawText(header_rect, Qt::AlignCenter,
+            QString("Thumbnail Grid (%1 / %2)  |  hjkl/Arrows: select   Enter/Click: jump   Esc: close")
+                .arg(thumbnail_selected_page + 1)
+                .arg(num_pages));
+
+        for (const auto& cell : drawn_cells) {
+            const bool is_sel = (cell.page == thumbnail_selected_page);
+            if (is_sel) {
+                QPen sel_pen(QColor(78, 168, 255), 3);
+                painter->setPen(sel_pen);
+                painter->setBrush(Qt::NoBrush);
+                painter->drawRect(cell.image_rect.adjusted(-3, -3, 3, 3));
+                painter->fillRect(cell.label_rect, QColor(42, 118, 210, 225));
+                painter->setPen(QColor(255, 255, 255));
+            }
+            else {
+                painter->setPen(QPen(QColor(110, 115, 128, 180), 1));
+                painter->setBrush(Qt::NoBrush);
+                painter->drawRect(cell.image_rect);
+                painter->fillRect(cell.label_rect, QColor(28, 30, 36, 200));
+                painter->setPen(QColor(220, 224, 232));
+            }
+            painter->drawText(cell.label_rect, Qt::AlignCenter, QString("Page %1").arg(cell.page + 1));
+        }
+
+        if (is_in_split_view) {
+            QPen border_pen(split_pane_active ? QColor(80, 170, 255) : QColor(90, 90, 90));
+            border_pen.setWidth(split_pane_active ? 3 : 1);
+            painter->setPen(border_pen);
+            painter->setBrush(Qt::NoBrush);
+            painter->drawRect(1, 1, std::max(0, view_w - 2), std::max(0, view_h - 2));
+        }
+    }
 }
 
 bool PdfViewWidget::get_is_searching(float* prog) {
@@ -2542,6 +2826,16 @@ void PdfViewWidget::rotate_counterclockwise() {
     if (rotation_index < 0) {
         rotation_index += 4;
     }
+}
+
+int PdfViewWidget::get_rotation_index() const {
+    return rotation_index;
+}
+
+void PdfViewWidget::set_rotation_index(int index) {
+    int normalized = index % 4;
+    if (normalized < 0) normalized += 4;
+    rotation_index = normalized;
 }
 
 bool PdfViewWidget::is_rotated() {

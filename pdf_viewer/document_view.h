@@ -63,6 +63,8 @@ protected:
     // in auto resize mode, we automatically set the zoom level to fit the page when resizing the document
     bool is_auto_resize_mode = true;
     bool is_ruler_mode_ = false;
+    bool column_reading_mode = false;
+    int current_column_index = 0;
     std::optional<int> presentation_page_number;
 
     float page_space_x = 0;
@@ -243,6 +245,12 @@ public:
     NormalizedWindowRect virtual_to_normalized_window_rect(const VirtualRect& virtual_rect);
     void toggle_two_page();
     bool is_two_page_mode();
+    void toggle_column_reading_mode();
+    bool is_column_reading_mode() const;
+    int get_current_column_index() const;
+    void fit_to_column(int page, int column_index, bool jump_to_top = true);
+    void next_column();
+    void prev_column();
     void set_page_space_x(float space_x);
     void set_page_space_y(float space_y);
 

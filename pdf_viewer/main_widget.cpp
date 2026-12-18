@@ -49,6 +49,7 @@
 #include <qlabel.h>
 #include <qlineedit.h>
 #include <qpushbutton.h>
+#include <qsplitter.h>
 #include <qstringlistmodel.h>
 #include <qtextedit.h>
 #include <qtimer.h>
@@ -168,6 +169,7 @@ extern bool HIGHLIGHT_MIDDLE_CLICK;
 extern std::wstring STARTUP_COMMANDS;
 extern float CUSTOM_BACKGROUND_COLOR[3];
 extern float CUSTOM_TEXT_COLOR[3];
+extern bool DEFAULT_DARK_MODE;
 extern float HYPERDRIVE_SPEED_FACTOR;
 extern float SMOOTH_SCROLL_SPEED;
 extern float SMOOTH_SCROLL_DRAG;
@@ -478,7 +480,13 @@ void MainWidget::resizeEvent(QResizeEvent* resize_event) {
     }
     if (main_document_view->get_is_auto_resize_mode()) {
         main_document_view->fit_to_page_width();
-        main_document_view->set_offset_y(main_window_height / 2 / main_document_view->get_zoom_level());
+        main_document_view->set_offset_y(get_active_view_height() / 2.0f / main_document_view->get_zoom_level());
+    }
+    if (split_document_view && split_document_view->get_is_auto_resize_mode()) {
+        split_document_view->fit_to_page_width();
+        if (split_render_widget && split_render_widget->height() > 0) {
+            split_document_view->set_offset_y(split_render_widget->height() / 2.0f / split_document_view->get_zoom_level());
+        }
     }
 
     int status_bar_height = get_status_bar_height();
@@ -617,14 +625,14 @@ void MainWidget::mouseMoveEvent(QMouseEvent* mouse_event) {
         }
     }
 
-    WindowPos mpos(mouse_event->pos());
+    WindowPos mpos(map_to_active_render_widget(mouse_event->pos()));
     AbsoluteDocumentPos abs_mpos = get_window_abspos(mpos);
     NormalizedWindowPos normal_mpos = mpos.to_window_normalized(main_document_view);
 
     if (freehand_drawing_move_data) {
         // update temp drawings of render widget
         //AbsoluteDocumentPos mouse_abspos = WindowPos(mouse_event->pos()).to_absolute(main_document_view);
-        AbsoluteDocumentPos mouse_abspos = get_window_abspos(WindowPos(mouse_event->pos()));
+        AbsoluteDocumentPos mouse_abspos = get_window_abspos(mpos);
         render_widget->moving_drawings.clear();
         render_widget->moving_pixmaps.clear();
         move_selected_drawings(mouse_abspos, render_widget->moving_drawings, render_widget->moving_pixmaps);
@@ -1336,8 +1344,17 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     QVBoxLayout* layout = new QVBoxLayout;
     QHBoxLayout* hlayout = new QHBoxLayout;
 
+    root_splitter = new QSplitter(Qt::Horizontal, this);
+    view_splitter = new QSplitter(Qt::Horizontal, root_splitter);
+    view_splitter->setHandleWidth(4);
+    root_splitter->setHandleWidth(4);
+    view_splitter->setMouseTracking(true);
+    root_splitter->setMouseTracking(true);
 
-    hlayout->addWidget(render_widget);
+    view_splitter->addWidget(render_widget);
+    root_splitter->addWidget(view_splitter);
+
+    hlayout->addWidget(root_splitter, 1);
     hlayout->addWidget(scroll_bar);
 
     layout->setSpacing(0);
@@ -1346,7 +1363,7 @@ MainWidget::MainWidget(fz_context* mupdf_context,
     layout->addLayout(hlayout);
 
     central_widget->setLayout(layout);
-    render_widget->stackUnder(status_label);
+    root_splitter->stackUnder(status_label);
     setCentralWidget(central_widget);
 
     scroll_bar->setMinimum(0);
@@ -1443,6 +1460,16 @@ MainWidget::~MainWidget() {
     }
 
     // DocumentManager owns documents; this window owns only its view objects.
+    if (split_render_widget != nullptr) {
+        split_render_widget->cancel_search();
+        split_render_widget->setParent(nullptr);
+        delete split_render_widget;
+        split_render_widget = nullptr;
+    }
+    if (split_document_view != nullptr && split_document_view != main_document_view && split_document_view != helper_document_view_) {
+        delete split_document_view;
+        split_document_view = nullptr;
+    }
     if (helper_document_view_ != nullptr && helper_document_view_ != main_document_view) {
         delete helper_document_view();
         helper_document_view_ = nullptr;
@@ -1665,7 +1692,11 @@ void MainWidget::handle_escape() {
     // add high escape priority to overview and search, if any of them are escaped, do not escape any further
     if (render_widget) {
         bool should_return = false;
-        if (render_widget->get_overview_page()) {
+        if (render_widget->is_thumbnail_grid_active()) {
+            close_thumbnail_grid(false);
+            should_return = true;
+        }
+        else if (render_widget->get_overview_page()) {
             set_overview_page({});
             should_return = true;
         }
@@ -1892,10 +1923,17 @@ void MainWidget::validate_render() {
         }
     }
     validate_ui();
+    sync_split_pane_if_needed();
+    if (annotation_drawer && annotation_drawer->isVisible()) {
+        refresh_annotation_drawer(false);
+    }
     // Child widgets schedule their own paints; repainting the whole window here
     // also redraws its background on every document frame.
     if (render_widget != nullptr) {
         render_widget->update();
+    }
+    if (split_render_widget != nullptr) {
+        split_render_widget->update();
     }
 
     if (is_helper_visible() && (should_update_portal || helper_render_widget()->hasFocus() || helper_render_widget()->is_waiting_for_visible_raster())) {
@@ -1966,6 +2004,9 @@ void MainWidget::on_config_file_changed(ConfigManager* new_config) {
     status_label->move(0, main_window_height - status_bar_height);
     status_label->resize(size().width(), status_bar_height);
     update_command_hints_position();
+    if (annotation_drawer) {
+        annotation_drawer->apply_theme_stylesheet();
+    }
 
     //text_command_line_edit_container->setStyleSheet("background-color: black; color: white; border: none;");
 }
@@ -2091,12 +2132,19 @@ void MainWidget::invalidate_render() {
         render_widget->update_navigation_state();
         render_widget->maybe_trigger_lookahead();
     }
+    if (split_render_widget != nullptr) {
+        split_render_widget->update_navigation_state();
+        split_render_widget->maybe_trigger_lookahead();
+    }
 }
 
 void MainWidget::invalidate_ui() {
     is_ui_invalidated = true;
     if (render_widget != nullptr) {
         render_widget->update();
+    }
+    if (split_render_widget != nullptr) {
+        split_render_widget->update();
     }
     if (is_helper_visible() && helper_render_widget() != nullptr) {
         helper_render_widget()->update();
@@ -2149,12 +2197,13 @@ void MainWidget::open_document(const std::wstring& path, std::optional<float> of
         main_window_width = main_document_view->get_view_width();
     }
 
-    main_document_view->on_view_size_change(main_window_width, main_window_height);
+    main_document_view->on_view_size_change(get_active_view_width(), get_active_view_height());
     main_document_view->open_document(path);
     if (!doc()){
         // failed to open document
         return;
     }
+    apply_document_visual_overrides();
     adjust_two_page_mode_document_zoom_and_offset(doc()->get_path());
 
     if (doc()) {
@@ -2246,7 +2295,7 @@ void MainWidget::open_document_at_location(const Path& path_,
         show_error_message(L"Could not open file2: " + path);
     }
     else {
-        main_document_view->on_view_size_change(main_window_width, main_window_height);
+        main_document_view->on_view_size_change(get_active_view_width(), get_active_view_height());
 
         AbsoluteDocumentPos absolute_pos = DocumentPos{ page, x_loc.value_or(0), y_loc.value_or(0) }.to_absolute(doc());
 
@@ -2374,6 +2423,54 @@ void MainWidget::key_event(bool released, QKeyEvent* kevent, bool is_auto_repeat
             }
             validate_render();
             return;
+        }
+        if (render_widget && render_widget->is_thumbnail_grid_active() &&
+            (!text_command_line_edit_container || !text_command_line_edit_container->isVisible()) &&
+            !is_menu_focused()) {
+            const int k = kevent->key();
+            const Qt::KeyboardModifiers mods = kevent->modifiers();
+            if (k == Qt::Key_H || k == Qt::Key_Left) {
+                render_widget->move_thumbnail_selection(-1, 0);
+                return;
+            }
+            if (k == Qt::Key_L || k == Qt::Key_Right) {
+                render_widget->move_thumbnail_selection(1, 0);
+                return;
+            }
+            if (k == Qt::Key_K || k == Qt::Key_Up) {
+                render_widget->move_thumbnail_selection(0, -1);
+                return;
+            }
+            if (k == Qt::Key_J || k == Qt::Key_Down) {
+                render_widget->move_thumbnail_selection(0, 1);
+                return;
+            }
+            if (k == Qt::Key_PageDown || ((mods & Qt::ControlModifier) && k == Qt::Key_D)) {
+                render_widget->move_thumbnail_selection(0, 3);
+                return;
+            }
+            if (k == Qt::Key_PageUp || ((mods & Qt::ControlModifier) && k == Qt::Key_U)) {
+                render_widget->move_thumbnail_selection(0, -3);
+                return;
+            }
+            if (k == Qt::Key_Home || (k == Qt::Key_G && !(mods & Qt::ShiftModifier))) {
+                render_widget->set_thumbnail_selected_page(0);
+                return;
+            }
+            if (k == Qt::Key_End || (k == Qt::Key_G && (mods & Qt::ShiftModifier))) {
+                if (doc()) {
+                    render_widget->set_thumbnail_selected_page(doc()->num_pages() - 1);
+                }
+                return;
+            }
+            if (k == Qt::Key_Return || k == Qt::Key_Enter || k == Qt::Key_Space) {
+                close_thumbnail_grid(true);
+                return;
+            }
+            if (k == Qt::Key_Q) {
+                close_thumbnail_grid(false);
+                return;
+            }
         }
         int num_repeats = 0;
 
@@ -2926,7 +3023,7 @@ void MainWidget::set_main_document_view_state(DocumentViewState new_view_state) 
         //setwindowtitle(qstring::fromstdwstring(new_view_state.document_path));
     }
 
-    main_document_view->on_view_size_change(main_window_width, main_window_height);
+    main_document_view->on_view_size_change(get_active_view_width(), get_active_view_height());
     main_document_view->set_book_state(new_view_state.book_state);
 }
 
@@ -3191,7 +3288,8 @@ void MainWidget::mouseReleaseEvent(QMouseEvent* mevent) {
             execute_macro_if_enabled(ALT_CLICK_COMMAND);
         }
         else {
-            handle_left_click({ mevent->pos().x(), mevent->pos().y() }, false, is_shift_pressed, is_control_pressed, is_command_pressed, is_alt_pressed);
+            QPoint local_release_pos = map_to_active_render_widget(mevent->pos());
+            handle_left_click({ local_release_pos.x(), local_release_pos.y() }, false, is_shift_pressed, is_control_pressed, is_command_pressed, is_alt_pressed);
             if (is_select_highlight_mode && (main_document_view->selected_character_rects.size() > 0)) {
                 main_document_view->add_highlight(selection_begin, selection_end, select_highlight_type);
                 clear_selected_text();
@@ -3218,7 +3316,8 @@ void MainWidget::mouseReleaseEvent(QMouseEvent* mevent) {
             execute_macro_if_enabled(ALT_RIGHT_CLICK_COMMAND);
         }
         else {
-            handle_right_click({ mevent->pos().x(), mevent->pos().y() }, false, is_shift_pressed, is_control_pressed, is_command_pressed, is_alt_pressed);
+            QPoint local_release_pos = map_to_active_render_widget(mevent->pos());
+            handle_right_click({ local_release_pos.x(), local_release_pos.y() }, false, is_shift_pressed, is_control_pressed, is_command_pressed, is_alt_pressed);
         }
     }
 
@@ -3325,6 +3424,26 @@ void MainWidget::handle_triple_click(AbsoluteDocumentPos mouse_abspos) {
 }
 
 void MainWidget::mousePressEvent(QMouseEvent* mevent) {
+    if (is_split_active() && mevent->button() != Qt::NoButton) {
+        focus_pane_at_pos(mevent->pos());
+    }
+    const QPoint mapped_pos = map_to_active_render_widget(mevent->pos());
+    if (render_widget && render_widget->is_thumbnail_grid_active()) {
+        if (mevent->button() == Qt::MouseButton::LeftButton) {
+            std::optional<int> clicked_page = render_widget->thumbnail_page_at_pos(mapped_pos);
+            if (clicked_page.has_value()) {
+                render_widget->set_thumbnail_selected_page(clicked_page.value());
+                close_thumbnail_grid(true);
+            }
+            else {
+                close_thumbnail_grid(false);
+            }
+        }
+        else if (mevent->button() == Qt::MouseButton::RightButton) {
+            close_thumbnail_grid(false);
+        }
+        return;
+    }
     bool is_shift_pressed = QGuiApplication::keyboardModifiers().testFlag(Qt::KeyboardModifier::ShiftModifier);
     bool is_control_pressed = QGuiApplication::keyboardModifiers().testFlag(Qt::KeyboardModifier::ControlModifier);
     bool is_command_pressed = QGuiApplication::keyboardModifiers().testFlag(Qt::KeyboardModifier::MetaModifier);
@@ -3336,7 +3455,7 @@ void MainWidget::mousePressEvent(QMouseEvent* mevent) {
     }
 
     if (!TOUCH_MODE && mevent->button() == Qt::MouseButton::LeftButton) {
-        QPoint local_mpos = mapFromGlobal(QCursor::pos());
+        QPoint local_mpos = map_to_active_render_widget(mapFromGlobal(QCursor::pos()));
         AbsoluteDocumentPos current_pos = WindowPos(local_mpos).to_absolute(main_document_view);
         int count = update_recent_clicks(current_pos);
 
@@ -3347,17 +3466,17 @@ void MainWidget::mousePressEvent(QMouseEvent* mevent) {
     }
 
     if (mevent->button() == Qt::MouseButton::LeftButton) {
-        handle_left_click({ mevent->pos().x(), mevent->pos().y() }, true, is_shift_pressed, is_control_pressed, is_command_pressed, is_alt_pressed);
+        handle_left_click({ mapped_pos.x(), mapped_pos.y() }, true, is_shift_pressed, is_control_pressed, is_command_pressed, is_alt_pressed);
     }
 
     if (mevent->button() == Qt::MouseButton::RightButton) {
-        handle_right_click({ mevent->pos().x(), mevent->pos().y() }, true, is_shift_pressed, is_control_pressed, is_command_pressed, is_alt_pressed);
+        handle_right_click({ mapped_pos.x(), mapped_pos.y() }, true, is_shift_pressed, is_control_pressed, is_command_pressed, is_alt_pressed);
     }
 
     if (mevent->button() == Qt::MouseButton::MiddleButton) {
         last_middle_down_time = QTime::currentTime();
         middle_click_hold_command_already_executed = false;
-        last_mouse_down_window_pos = WindowPos{ mevent->pos().x(), mevent->pos().y() };
+        last_mouse_down_window_pos = WindowPos{ mapped_pos.x(), mapped_pos.y() };
         last_mouse_down_document_virtual_offset = dv()->get_virtual_offset();
 
         AbsoluteDocumentPos abs_mpos = dv()->window_to_absolute_document_pos(last_mouse_down_window_pos);
@@ -3414,8 +3533,19 @@ void MainWidget::wheelEvent(QWheelEvent* wevent) {
     bool scroll_horizontally_p = is_shift_pressed;
 
 
-    int x = wevent->position().x();
-    int y = wevent->position().y();
+    if (is_split_active()) {
+        focus_pane_at_pos(wevent->position().toPoint());
+    }
+    if (render_widget && render_widget->is_thumbnail_grid_active()) {
+        int dy = wevent->angleDelta().y();
+        if (dy != 0) {
+            render_widget->scroll_thumbnail_grid(dy > 0 ? -1 : 1);
+        }
+        return;
+    }
+    const QPoint mapped_wheel_pos = map_to_active_render_widget(wevent->position().toPoint());
+    int x = mapped_wheel_pos.x();
+    int y = mapped_wheel_pos.y();
 
     WindowPos mouse_window_pos = { x, y };
     auto [normal_x, normal_y] = main_document_view->window_to_normalized_window_pos(mouse_window_pos);
@@ -4138,6 +4268,7 @@ void MainWidget::toggle_dark_mode() {
         helper_render_widget_->toggle_dark_mode();
         helper_render_widget_->update();
     }
+    save_document_visual_overrides();
 }
 
 void MainWidget::toggle_custom_color_mode() {
@@ -4147,6 +4278,7 @@ void MainWidget::toggle_custom_color_mode() {
         helper_render_widget_->toggle_custom_color_mode();
         helper_render_widget_->update();
     }
+    save_document_visual_overrides();
 }
 
 
@@ -4526,6 +4658,7 @@ void MainWidget::open_document_with_state(const std::wstring& doc_path,
     main_document_view->open_document(doc_path, load_prev_state, prev_state, force_load_dimensions);
 
     if (doc()) {
+        apply_document_visual_overrides();
         document_manager->add_tab(doc()->get_path());
         //doc()->set_only_for_portal(false);
     }
@@ -10426,6 +10559,15 @@ QJsonObject MainWidget::get_json_state() {
         result["y_offset_in_page"] = docpso.y;
 
         result["zoom_level"] = main_document_view->get_zoom_level();
+        result["two_page_mode"] = main_document_view->is_two_page_mode();
+        result["column_mode"] = main_document_view->is_column_reading_mode();
+        result["highlight_count"] = static_cast<int>(doc()->get_highlights().size());
+        result["bookmark_count"] = static_cast<int>(doc()->get_bookmarks().size());
+        if (render_widget) {
+            auto cm = render_widget->get_current_color_mode();
+            result["color_mode"] = cm == PdfViewWidget::ColorPalette::Dark ? "dark"
+                : (cm == PdfViewWidget::ColorPalette::Custom ? "custom" : "light");
+        }
 
         result["selected_text"] = QString::fromStdWString(get_selected_text());
         result["window_id"] = window_id;
@@ -11020,10 +11162,12 @@ void MainWidget::set_highlight_links(bool should_highlight, bool should_show_num
 
 void MainWidget::rotate_clockwise() {
     render_widget->rotate_clockwise();
+    save_document_visual_overrides();
 }
 
 void MainWidget::rotate_counterclockwise() {
     render_widget->rotate_counterclockwise();
+    save_document_visual_overrides();
 }
 
 void MainWidget::toggle_fastread() {
@@ -11036,6 +11180,551 @@ void MainWidget::export_json(std::wstring json_file_path){
 
 void MainWidget::import_json(std::wstring json_file_path){
     db_manager->import_json(json_file_path, checksummer);
+}
+
+void MainWidget::export_markdown_notes(std::wstring md_file_path) {
+    if (!doc() || md_file_path.empty()) return;
+    std::wstring content = doc()->export_annotations_markdown();
+    std::string utf8 = utf8_encode(content);
+    QFile out_file(QString::fromStdWString(md_file_path));
+    if (!out_file.open(QIODevice::WriteOnly | QIODevice::Truncate)) {
+        show_error_message(L"Could not write Markdown notes to " + md_file_path);
+        return;
+    }
+    out_file.write(utf8.data(), static_cast<qint64>(utf8.size()));
+    out_file.close();
+}
+
+void MainWidget::copy_markdown_notes() {
+    if (!doc()) return;
+    std::wstring md = doc()->export_annotations_markdown();
+    copy_to_clipboard(md);
+}
+
+void MainWidget::copy_bibtex() {
+    if (!doc()) return;
+    ExtractedCitation cit = doc()->extract_citation_metadata();
+    std::wstring fallback_title = Path(doc()->get_path()).filename().value_or(L"");
+    std::wstring bibtex = format_bibtex_entry(cit, fallback_title);
+    copy_to_clipboard(bibtex);
+}
+
+void MainWidget::open_detected_doi() {
+    if (!doc()) return;
+    ExtractedCitation cit = doc()->extract_citation_metadata();
+    if (!cit.doi.empty()) {
+        open_web_url(L"https://doi.org/" + utf8_decode(cit.doi));
+    }
+    else if (!cit.arxiv_id.empty()) {
+        open_web_url(L"https://arxiv.org/abs/" + utf8_decode(cit.arxiv_id));
+    }
+    else {
+        show_error_message(L"No DOI or arXiv identifier detected on pages 1-2");
+    }
+}
+
+void MainWidget::apply_document_visual_overrides() {
+    if (!doc() || !db_manager || !main_document_view || !render_widget) return;
+    DocumentVisualOverrides overrides;
+    if (!db_manager->select_book_visual_overrides(doc()->get_checksum(), overrides)) {
+        return;
+    }
+    is_applying_doc_overrides = true;
+
+    if (overrides.color_mode.has_value()) {
+        has_active_doc_color_override = true;
+        const std::string& cm = overrides.color_mode.value();
+        if (cm == "dark") {
+            set_dark_mode();
+        }
+        else if (cm == "custom") {
+            set_custom_color_mode();
+        }
+        else {
+            set_light_mode();
+        }
+    }
+    else if (has_active_doc_color_override) {
+        has_active_doc_color_override = false;
+        if (USE_SYSTEM_THEME) {
+            set_color_mode_to_system_theme();
+        }
+        else if (DEFAULT_DARK_MODE) {
+            set_dark_mode();
+        }
+        else {
+            set_light_mode();
+        }
+    }
+
+    if (overrides.two_page_mode.has_value()) {
+        if (main_document_view->is_two_page_mode() != overrides.two_page_mode.value()) {
+            main_document_view->toggle_two_page();
+        }
+    }
+
+    if (overrides.rotation_index.has_value()) {
+        render_widget->set_rotation_index(overrides.rotation_index.value());
+    }
+    else {
+        render_widget->set_rotation_index(0);
+    }
+
+    is_applying_doc_overrides = false;
+}
+
+void MainWidget::save_document_visual_overrides() {
+    if (is_applying_doc_overrides || !doc() || !db_manager || !main_document_view || !render_widget) {
+        return;
+    }
+    DocumentVisualOverrides overrides;
+    auto cm = render_widget->get_current_color_mode();
+    if (cm == PdfViewWidget::ColorPalette::Dark) {
+        overrides.color_mode = "dark";
+    }
+    else if (cm == PdfViewWidget::ColorPalette::Custom) {
+        overrides.color_mode = "custom";
+    }
+    else {
+        overrides.color_mode = "light";
+    }
+    has_active_doc_color_override = true;
+    overrides.two_page_mode = main_document_view->is_two_page_mode();
+    overrides.rotation_index = render_widget->get_rotation_index();
+    db_manager->update_book_visual_overrides(doc()->get_checksum(), overrides);
+}
+
+void MainWidget::clear_document_visual_overrides() {
+    if (!doc() || !db_manager) return;
+    db_manager->clear_book_visual_overrides(doc()->get_checksum());
+    has_active_doc_color_override = false;
+    is_applying_doc_overrides = true;
+    if (USE_SYSTEM_THEME) {
+        set_color_mode_to_system_theme();
+    }
+    else if (DEFAULT_DARK_MODE) {
+        set_dark_mode();
+    }
+    else {
+        set_light_mode();
+    }
+    if (main_document_view && main_document_view->is_two_page_mode()) {
+        main_document_view->toggle_two_page();
+    }
+    if (render_widget) {
+        render_widget->set_rotation_index(0);
+    }
+    is_applying_doc_overrides = false;
+    invalidate_render();
+}
+
+void MainWidget::toggle_column_reading_mode() {
+    if (!main_document_view) return;
+    main_document_view->toggle_column_reading_mode();
+    invalidate_render();
+}
+
+void MainWidget::next_column() {
+    if (!main_document_view) return;
+    main_document_view->next_column();
+    invalidate_render();
+}
+
+void MainWidget::prev_column() {
+    if (!main_document_view) return;
+    main_document_view->prev_column();
+    invalidate_render();
+}
+
+void MainWidget::fit_to_column_width() {
+    if (!main_document_view || !doc()) return;
+    int cp = std::max(0, main_document_view->get_center_page_number());
+    main_document_view->fit_to_column(cp, main_document_view->get_current_column_index(), false);
+    invalidate_render();
+}
+
+bool MainWidget::is_split_active() const {
+    return split_render_widget != nullptr && split_document_view != nullptr;
+}
+
+int MainWidget::get_active_view_width() const {
+    if (render_widget != nullptr && render_widget->width() > 0) {
+        return render_widget->width();
+    }
+    return main_window_width;
+}
+
+int MainWidget::get_active_view_height() const {
+    if (render_widget != nullptr && render_widget->height() > 0) {
+        return render_widget->height();
+    }
+    return main_window_height;
+}
+
+QPoint MainWidget::map_to_active_render_widget(QPoint main_widget_pos) const {
+    if (render_widget == nullptr || !render_widget->isVisible()) {
+        return main_widget_pos;
+    }
+    return render_widget->mapFrom(const_cast<MainWidget*>(this), main_widget_pos);
+}
+
+void MainWidget::update_split_focus_indicators() {
+    const bool in_split = is_split_active();
+    if (render_widget) {
+        render_widget->set_split_pane_state(in_split, in_split);
+        render_widget->update();
+    }
+    if (split_render_widget) {
+        split_render_widget->set_split_pane_state(in_split, false);
+        split_render_widget->update();
+    }
+}
+
+bool MainWidget::focus_pane_at_pos(QPoint main_widget_pos) {
+    if (!is_split_active() || !split_render_widget) return false;
+    QPoint local_split = split_render_widget->mapFrom(this, main_widget_pos);
+    if (split_render_widget->rect().contains(local_split)) {
+        switch_split_pane();
+        return true;
+    }
+    return false;
+}
+
+void MainWidget::handle_split_view(Qt::Orientation orientation) {
+    if (!view_splitter) return;
+    if (is_split_active()) {
+        view_splitter->setOrientation(orientation);
+        invalidate_render();
+        return;
+    }
+
+    split_document_view = new DocumentView(db_manager, document_manager, checksummer);
+    connect(split_document_view, &DocumentView::document_load_progress, this, &MainWidget::invalidate_render);
+
+    split_render_widget = new PdfViewWidget(split_document_view, pdf_renderer, config_manager, false, view_splitter);
+    split_render_widget->setAttribute(Qt::WA_TransparentForMouseEvents);
+
+    view_splitter->setOrientation(orientation);
+    view_splitter->addWidget(split_render_widget);
+    split_render_widget->show();
+
+    int total_extent = (orientation == Qt::Horizontal) ? view_splitter->width() : view_splitter->height();
+    if (total_extent <= 0) {
+        total_extent = (orientation == Qt::Horizontal) ? main_window_width : main_window_height;
+    }
+    int half = std::max(1, total_extent / 2);
+    view_splitter->setSizes({half, std::max(1, total_extent - half)});
+
+    if (main_document_view && main_document_view->get_document() != nullptr) {
+        std::wstring doc_path = main_document_view->get_document()->get_path();
+        int split_w = std::max(1, split_render_widget->width());
+        int split_h = std::max(1, split_render_widget->height());
+        split_document_view->on_view_size_change(split_w, split_h);
+        split_document_view->open_document(doc_path);
+        split_document_view->set_zoom_level(main_document_view->get_zoom_level(), true);
+        split_document_view->set_offset_x(main_document_view->get_offset_x());
+        split_document_view->set_offset_y(main_document_view->get_offset_y());
+        if (main_document_view->is_two_page_mode() && !split_document_view->is_two_page_mode()) {
+            split_document_view->toggle_two_page();
+        }
+    }
+    if (render_widget) {
+        if (render_widget->get_current_color_mode() == PdfViewWidget::ColorPalette::Dark) {
+            split_render_widget->set_dark_mode(true);
+        }
+        else if (render_widget->get_current_color_mode() == PdfViewWidget::ColorPalette::Custom) {
+            split_render_widget->set_custom_color_mode(true);
+        }
+        split_render_widget->set_rotation_index(render_widget->get_rotation_index());
+    }
+
+    last_synced_primary_pos.reset();
+    update_split_focus_indicators();
+    invalidate_render();
+}
+
+void MainWidget::close_split() {
+    if (!is_split_active()) return;
+
+    // Ensure pane at splitter index 0 stays in main_document_view/render_widget if desired, or keep focused pane.
+    PdfViewWidget* widget_to_delete = split_render_widget;
+    DocumentView* view_to_delete = split_document_view;
+
+    split_render_widget = nullptr;
+    split_document_view = nullptr;
+    split_sync_enabled = false;
+    last_synced_primary_pos.reset();
+
+    if (widget_to_delete) {
+        widget_to_delete->cancel_search();
+        widget_to_delete->setParent(nullptr);
+        delete widget_to_delete;
+    }
+    if (view_to_delete && view_to_delete != main_document_view) {
+        view_to_delete->persist(true);
+        delete view_to_delete;
+    }
+
+    update_split_focus_indicators();
+    if (main_document_view) {
+        main_document_view->on_view_size_change(get_active_view_width(), get_active_view_height());
+    }
+    invalidate_render();
+}
+
+void MainWidget::switch_split_pane() {
+    if (!is_split_active()) return;
+    if (render_widget) {
+        render_widget->clear_all_selections();
+    }
+    std::swap(main_document_view, split_document_view);
+    std::swap(render_widget, split_render_widget);
+    last_synced_primary_pos.reset();
+    update_split_focus_indicators();
+    invalidate_render();
+}
+
+void MainWidget::toggle_split_sync() {
+    if (!is_split_active()) {
+        split_sync_enabled = false;
+        set_status_message(L"Open a split pane first");
+        return;
+    }
+    split_sync_enabled = !split_sync_enabled;
+    last_synced_primary_pos.reset();
+    if (split_sync_enabled) {
+        sync_split_pane_if_needed();
+        set_status_message(L"Split sync enabled");
+    }
+    else {
+        set_status_message(L"Split sync disabled");
+    }
+}
+
+void MainWidget::swap_split_panes() {
+    if (!is_split_active() || !view_splitter || view_splitter->count() < 2) return;
+    QWidget* first = view_splitter->widget(0);
+    QWidget* second = view_splitter->widget(1);
+    if (first && second) {
+        QList<int> sizes = view_splitter->sizes();
+        view_splitter->insertWidget(0, second);
+        if (sizes.size() == 2) {
+            view_splitter->setSizes(sizes);
+        }
+    }
+    update_split_focus_indicators();
+    invalidate_render();
+}
+
+void MainWidget::sync_split_pane_if_needed() {
+    if (!split_sync_enabled || !is_split_active()) return;
+    if (!main_document_view || !split_document_view) return;
+    Document* primary_doc = main_document_view->get_document();
+    Document* secondary_doc = split_document_view->get_document();
+    if (!primary_doc || !secondary_doc) return;
+
+    float cur_y = main_document_view->get_offset_y();
+    std::wstring cur_path = primary_doc->get_path();
+    if (last_synced_primary_pos.has_value() &&
+        last_synced_primary_pos->first == cur_path &&
+        std::abs(last_synced_primary_pos->second - cur_y) < 1e-3f) {
+        return;
+    }
+    last_synced_primary_pos = std::make_pair(cur_path, cur_y);
+
+    if (primary_doc == secondary_doc) {
+        split_document_view->set_offset_y(cur_y);
+    }
+    else if (primary_doc->num_pages() > 0 && secondary_doc->num_pages() > 0) {
+        float primary_max = primary_doc->max_y_offset();
+        float secondary_max = secondary_doc->max_y_offset();
+        if (primary_max > 0.0f && secondary_max > 0.0f) {
+            float ratio = std::clamp(cur_y / primary_max, 0.0f, 1.0f);
+            split_document_view->set_offset_y(ratio * secondary_max);
+        }
+    }
+}
+
+void MainWidget::toggle_thumbnail_grid() {
+    if (!render_widget || !main_document_view_has_document()) return;
+    if (render_widget->is_thumbnail_grid_active()) {
+        close_thumbnail_grid(false);
+    }
+    else {
+        render_widget->clear_all_selections();
+        render_widget->set_overview_page({});
+        render_widget->set_thumbnail_grid_active(true);
+        invalidate_render();
+    }
+}
+
+void MainWidget::close_thumbnail_grid(bool jump_to_selected) {
+    if (!render_widget) return;
+    int selected_page = render_widget->get_thumbnail_selected_page();
+    render_widget->set_thumbnail_grid_active(false);
+    if (jump_to_selected && main_document_view && main_document_view_has_document()) {
+        push_state();
+        main_document_view->goto_page(selected_page);
+    }
+    invalidate_render();
+    setFocus();
+}
+
+size_t MainWidget::compute_annotation_drawer_signature(Document* d) const {
+    if (!d) return 0;
+    const auto& hls = d->get_highlights();
+    const auto& bms = d->get_bookmarks();
+    size_t sig = hls.size() * 1315423911u ^ (bms.size() * 2654435761u);
+    for (const auto& hl : hls) {
+        sig ^= std::hash<std::string>{}(hl.uuid) + std::hash<std::wstring>{}(hl.text_annot) + (sig << 5);
+    }
+    for (const auto& bm : bms) {
+        sig ^= std::hash<std::string>{}(bm.uuid) + std::hash<std::wstring>{}(bm.description) + (sig << 5);
+    }
+    return sig;
+}
+
+void MainWidget::refresh_annotation_drawer(bool force) {
+    if (!annotation_drawer) return;
+    Document* cur_doc = doc();
+    if (!cur_doc) {
+        if (force || !annotation_drawer->current_doc_path().empty()) {
+            annotation_drawer->set_entries({}, L"", 0);
+        }
+        return;
+    }
+
+    const std::wstring path = cur_doc->get_path();
+    const size_t sig = compute_annotation_drawer_signature(cur_doc);
+    if (!force && annotation_drawer->current_doc_path() == path && annotation_drawer->current_signature() == sig) {
+        return;
+    }
+
+    std::vector<DrawerAnnotationEntry> entries;
+    std::vector<Highlight> hls = cur_doc->get_highlights_sorted();
+    std::vector<BookMark> bms = cur_doc->get_sorted_bookmarks();
+    entries.reserve(hls.size() + bms.size());
+
+    for (const auto& hl : hls) {
+        DrawerAnnotationEntry e;
+        e.is_highlight = true;
+        e.uuid = hl.uuid;
+        e.offset_y = hl.selection_begin.y;
+        e.page = cur_doc->get_offset_page_number(e.offset_y);
+        e.type_char = hl.type;
+        e.snippet = QString::fromStdWString(hl.description).simplified();
+        e.note = QString::fromStdWString(hl.text_annot).simplified();
+        entries.push_back(std::move(e));
+    }
+    for (const auto& bm : bms) {
+        DrawerAnnotationEntry e;
+        e.is_highlight = false;
+        e.uuid = bm.uuid;
+        e.offset_y = bm.get_y_offset();
+        e.page = cur_doc->get_offset_page_number(e.offset_y);
+        e.type_char = 0;
+        e.snippet = QString::fromStdWString(bm.description).simplified();
+        entries.push_back(std::move(e));
+    }
+
+    std::stable_sort(entries.begin(), entries.end(), [](const DrawerAnnotationEntry& a, const DrawerAnnotationEntry& b) {
+        return a.offset_y < b.offset_y;
+    });
+
+    annotation_drawer->set_entries(entries, path, sig);
+}
+
+void MainWidget::toggle_annotation_drawer() {
+    if (!root_splitter) return;
+    if (!annotation_drawer) {
+        annotation_drawer = new AnnotationDrawerWidget(FUZZY_SEARCHING, root_splitter);
+        root_splitter->addWidget(annotation_drawer);
+        int total_w = root_splitter->width() > 0 ? root_splitter->width() : std::max(800, main_window_width);
+        int drawer_w = std::clamp(total_w / 4, 260, 420);
+        root_splitter->setSizes({std::max(300, total_w - drawer_w), drawer_w});
+        root_splitter->setCollapsible(0, false);
+        root_splitter->setCollapsible(1, false);
+
+        connect(annotation_drawer, &AnnotationDrawerWidget::jumpRequested, this, [this](float offset_y) {
+            if (!main_document_view_has_document()) return;
+            push_state();
+            main_document_view->set_offset_y(offset_y);
+            invalidate_render();
+            setFocus();
+        });
+        connect(annotation_drawer, &AnnotationDrawerWidget::saveNoteRequested, this, [this](bool is_highlight, const QString& uuid, const QString& new_note) {
+            Document* d = doc();
+            if (!d) return;
+            std::string u = uuid.toStdString();
+            std::wstring text = new_note.toStdWString();
+            if (is_highlight) {
+                d->update_highlight_add_text_annotation(u, text);
+            }
+            else {
+                int idx = d->find_bookmark_index_with_uuid(u);
+                if (idx >= 0) {
+                    const auto& bms = d->get_bookmarks();
+                    d->update_bookmark_text(idx, text, bms[idx].font_size);
+                }
+            }
+            refresh_annotation_drawer(true);
+            invalidate_render();
+        });
+        connect(annotation_drawer, &AnnotationDrawerWidget::deleteRequested, this, [this](bool is_highlight, const QString& uuid) {
+            Document* d = doc();
+            if (!d) return;
+            std::string u = uuid.toStdString();
+            if (is_highlight) {
+                int idx = -1;
+                const auto& hls = d->get_highlights();
+                for (size_t i = 0; i < hls.size(); ++i) {
+                    if (hls[i].uuid == u) {
+                        idx = static_cast<int>(i);
+                        break;
+                    }
+                }
+                if (idx >= 0) {
+                    d->delete_highlight_with_index(idx);
+                }
+            }
+            else {
+                int idx = d->find_bookmark_index_with_uuid(u);
+                if (idx >= 0) {
+                    d->delete_bookmark_with_index(idx);
+                }
+            }
+            refresh_annotation_drawer(true);
+            invalidate_render();
+        });
+        connect(annotation_drawer, &AnnotationDrawerWidget::closeRequested, this, [this]() {
+            if (annotation_drawer && annotation_drawer->isVisible()) {
+                annotation_drawer->hide();
+                if (main_document_view) {
+                    main_document_view->on_view_size_change(get_active_view_width(), get_active_view_height());
+                }
+                invalidate_render();
+            }
+            setFocus();
+        });
+
+        annotation_drawer->show();
+        refresh_annotation_drawer(true);
+    }
+    else {
+        const bool show_now = !annotation_drawer->isVisible();
+        annotation_drawer->setVisible(show_now);
+        if (show_now) {
+            annotation_drawer->apply_theme_stylesheet();
+            refresh_annotation_drawer(true);
+        }
+        else {
+            setFocus();
+        }
+    }
+    if (main_document_view) {
+        main_document_view->on_view_size_change(get_active_view_width(), get_active_view_height());
+    }
+    invalidate_render();
 }
 
 bool MainWidget::does_current_widget_consume_quicktap_event(){
@@ -11880,6 +12569,7 @@ void MainWidget::handle_toggle_two_page_mode() {
             pdf_renderer->set_num_cached_pages(NUM_CACHED_PAGES);
         }
     }
+    save_document_visual_overrides();
 }
 
 

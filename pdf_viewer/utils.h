@@ -516,3 +516,14 @@ struct WindowState {
 };
 std::vector<WindowState> get_last_saved_windows_states();
 bool stext_page_has_lines(fz_stext_page* page);
+
+struct ExtractedCitation {
+    std::string doi;
+    std::string arxiv_id;
+    std::wstring title;
+    std::wstring author;
+    std::string year;
+};
+
+ExtractedCitation extract_citation_identifiers(const std::wstring& text);
+std::wstring format_bibtex_entry(const ExtractedCitation& citation, const std::wstring& fallback_title = L"");

@@ -43,6 +43,9 @@ public:
         std::optional<float> zoom_level = {});
     bool update_mark(const std::string& checksum, char symbol, float offset_y, std::optional<float> offset_x, std::optional<float> zoom_level);
     bool update_book(const std::string& path, float zoom_level, float offset_x, float offset_y, std::wstring actual_name=L"");
+    bool update_book_visual_overrides(const std::string& checksum, const DocumentVisualOverrides& overrides);
+    bool select_book_visual_overrides(const std::string& checksum, DocumentVisualOverrides& out_overrides);
+    bool clear_book_visual_overrides(const std::string& checksum);
     bool select_mark(const std::string& checksum, std::vector<Mark>& out_result);
     bool insert_bookmark(const std::string& checksum, const std::wstring& desc, float offset_y, std::wstring uuid);
     bool insert_bookmark_marked(const std::string& checksum, const std::wstring& desc, float offset_x, float offset_y, std::wstring uuid);
@@ -121,6 +124,7 @@ public:
     bool get_pragma_value(const char* pragma_name, std::string& out_value, bool use_local = false);
     bool migrate_version_0_to_1();
     bool migrate_version_1_to_2();
+    bool migrate_version_2_to_3();
     bool select_all_mark_ids(std::vector<int>& mark_ids);
     bool select_all_marks(std::vector<MarkInDatabase>& marks);
     bool select_all_bookmark_ids(std::vector<int>& mark_ids);

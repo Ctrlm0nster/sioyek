@@ -422,6 +422,8 @@ public:
     DocumentPos window_pos_to_overview_pos(NormalizedWindowPos window_pos);
     void rotate_clockwise();
     void rotate_counterclockwise();
+    int get_rotation_index() const;
+    void set_rotation_index(int index);
 
     bool is_rotated();
     void toggle_fastread_mode();
@@ -493,5 +495,34 @@ public:
     void set_selected_bookmark_index(int index);
     void set_highlighted_tags(std::vector<std::string> tags);
     bool is_tag_highlighted(const std::string& tag);
+    bool is_in_split_view = false;
+    bool split_pane_active = false;
+    void set_split_pane_state(bool in_split, bool is_active);
+
+    bool thumbnail_grid_active = false;
+    int thumbnail_selected_page = 0;
+    int thumbnail_scroll_row = 0;
+    struct ThumbnailGridLayout {
+        int cols = 4;
+        int total_rows = 1;
+        int visible_rows = 1;
+        int start_row = 0;
+        int cell_w = 160;
+        int cell_h = 220;
+        int gap = 16;
+        int margin_x = 16;
+        int margin_top = 42;
+        int label_h = 24;
+    };
+    ThumbnailGridLayout compute_thumbnail_grid_layout(int num_pages) const;
+    void render_thumbnail_grid();
+    bool is_thumbnail_grid_active() const { return thumbnail_grid_active; }
+    void set_thumbnail_grid_active(bool active);
+    int get_thumbnail_selected_page() const { return thumbnail_selected_page; }
+    void set_thumbnail_selected_page(int page);
+    void move_thumbnail_selection(int delta_col, int delta_row);
+    void scroll_thumbnail_grid(int delta_rows);
+    std::optional<int> thumbnail_page_at_pos(QPoint local_pos);
+
     void set_pending_portal_position(std::optional<AbsoluteRect> rect);
 };

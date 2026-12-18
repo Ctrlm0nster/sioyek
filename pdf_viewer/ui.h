@@ -21,7 +21,9 @@
 #include <qstandarditemmodel.h>
 #include <qheaderview.h>
 #include <qcolordialog.h>
+#include <qcombobox.h>
 #include <qfileinfo.h>
+#include <qpushbutton.h>
 #include <qdir.h>
 #include "touchui/TouchSlider.h"
 #include "touchui/TouchCheckbox.h"
@@ -53,6 +55,12 @@ extern "C" {
 }
 
 class MainWidget;
+class QLabel;
+class QComboBox;
+class QLineEdit;
+class QListView;
+class QPushButton;
+class QStandardItemModel;
 extern std::wstring UI_FONT_FACE_NAME;
 extern int FONT_SIZE;
 const int max_select_size = 100;
@@ -980,6 +988,83 @@ std::wstring select_command_file_name(std::string command_name, std::optional<QS
 std::wstring select_new_json_file_name(std::optional<QString> root_dir={});
 std::wstring select_new_pdf_file_name(std::optional<QString> root_dir={});
 std::wstring select_command_folder_name(std::optional<QString> root_dir={});
+
+struct DrawerAnnotationEntry {
+    bool is_highlight = true;
+    std::string uuid;
+    int page = 0;
+    float offset_y = 0.0f;
+    char type_char = 0;
+    QString snippet;
+    QString note;
+};
+
+class AnnotationDrawerFilterModel : public MySortFilterProxyModel {
+    Q_OBJECT
+public:
+    enum CategoryMode {
+        CategoryAll = 0,
+        CategoryHighlightsOnly = 1,
+        CategoryBookmarksOnly = 2,
+        CategoryHighlightType = 3
+    };
+
+    explicit AnnotationDrawerFilterModel(bool fuzzy, QObject* parent = nullptr);
+    void set_category_filter(CategoryMode mode, char highlight_type = 0);
+    bool filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const override;
+
+private:
+    CategoryMode category_mode = CategoryAll;
+    char filter_highlight_type = 0;
+};
+
+class AnnotationDrawerWidget : public QWidget {
+    Q_OBJECT
+public:
+    enum ItemRoles {
+        RoleIsHighlight = Qt::UserRole + 1,
+        RoleUuid,
+        RoleOffsetY,
+        RolePage,
+        RoleTypeChar,
+        RoleNote,
+        RoleSnippet
+    };
+
+    explicit AnnotationDrawerWidget(bool fuzzy, QWidget* parent = nullptr);
+    void set_entries(const std::vector<DrawerAnnotationEntry>& entries, const std::wstring& doc_path, size_t signature);
+    void apply_theme_stylesheet();
+    const std::wstring& current_doc_path() const { return loaded_doc_path; }
+    size_t current_signature() const { return loaded_signature; }
+
+signals:
+    void jumpRequested(float offset_y);
+    void saveNoteRequested(bool is_highlight, const QString& uuid, const QString& new_note);
+    void deleteRequested(bool is_highlight, const QString& uuid);
+    void closeRequested();
+
+protected:
+    bool eventFilter(QObject* obj, QEvent* event) override;
+
+private:
+    QLabel* title_label = nullptr;
+    QLineEdit* search_edit = nullptr;
+    QComboBox* category_combo = nullptr;
+    QListView* list_view = nullptr;
+    QLineEdit* note_edit = nullptr;
+    QPushButton* save_note_btn = nullptr;
+    QPushButton* delete_btn = nullptr;
+    QPushButton* close_btn = nullptr;
+
+    QStandardItemModel* source_model = nullptr;
+    AnnotationDrawerFilterModel* proxy_model = nullptr;
+
+    std::wstring loaded_doc_path;
+    size_t loaded_signature = 0;
+
+    std::optional<QModelIndex> current_selected_source_index() const;
+    void update_editor_from_selection();
+};
 
 //QWidget* color3_configurator_ui(MainWidget* main_widget, void* location);
 //QWidget* color4_configurator_ui(MainWidget* main_widget, void* location);

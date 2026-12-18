@@ -64,6 +64,45 @@ static int id_callback(void* res_vector, int argc, char** argv, char** col_name)
     return 0;
 }
 
+static int opened_book_visual_overrides_callback(void* out_ptr, int argc, char** argv, char** col_name) {
+    (void)col_name;
+    auto* out = static_cast<DocumentVisualOverrides*>(out_ptr);
+    if (!out || argc < 3) return 0;
+
+    if (argv[0] && argv[0][0] != '\0') {
+        out->color_mode = std::string(argv[0]);
+    }
+    else {
+        out->color_mode.reset();
+    }
+
+    if (argv[1] && argv[1][0] != '\0') {
+        out->two_page_mode = (std::atoi(argv[1]) != 0);
+    }
+    else {
+        out->two_page_mode.reset();
+    }
+
+    if (argv[2] && argv[2][0] != '\0') {
+        int rot = std::atoi(argv[2]) % 4;
+        if (rot < 0) rot += 4;
+        out->rotation_index = rot;
+    }
+    else {
+        out->rotation_index.reset();
+    }
+    return 0;
+}
+
+static int table_info_name_callback(void* out_names, int argc, char** argv, char** col_name) {
+    (void)col_name;
+    auto* names = static_cast<std::vector<std::string>*>(out_names);
+    if (names && argc > 1 && argv[1]) {
+        names->emplace_back(argv[1]);
+    }
+    return 0;
+}
+
 static int opened_book_callback(void* res_vector, int argc, char** argv, char** col_name) {
     std::vector<OpenedBookState>* res = (std::vector<OpenedBookState>*) res_vector;
 
@@ -602,7 +641,10 @@ bool DatabaseManager::create_opened_books_table() {
         "zoom_level REAL,"\
         "offset_x REAL,"\
         "offset_y REAL,"\
-        "last_access_time TEXT);";
+        "last_access_time TEXT,"\
+        "color_mode TEXT,"\
+        "two_page_mode INTEGER,"\
+        "rotation INTEGER);";
 
     char* error_message = nullptr;
     int error_code = sqlite3_exec(global_db, create_opened_books_sql, null_callback, 0, &error_message);
@@ -773,10 +815,18 @@ bool DatabaseManager::insert_document_hash(const std::wstring& path, const std::
 
 bool DatabaseManager::update_book(const std::string& path, float zoom_level, float offset_x, float offset_y, std::wstring actual_name) {
     std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db) return false;
 
     std::wstringstream ss;
-    ss << "insert or replace into opened_books(path, zoom_level, offset_x, offset_y, last_access_time, document_name) values ('" <<
-        esc(path) << "', " << zoom_level << ", " << offset_x << ", " << offset_y << ", datetime('now'), '" << esc(actual_name) << "');";
+    ss << L"INSERT INTO opened_books(path, zoom_level, offset_x, offset_y, last_access_time, document_name) VALUES ('"
+       << esc(path) << L"', " << zoom_level << L", " << offset_x << L", " << offset_y
+       << L", datetime('now'), '" << esc(actual_name)
+       << L"') ON CONFLICT(path) DO UPDATE SET "
+          L"zoom_level=excluded.zoom_level, "
+          L"offset_x=excluded.offset_x, "
+          L"offset_y=excluded.offset_y, "
+          L"last_access_time=excluded.last_access_time, "
+          L"document_name=CASE WHEN excluded.document_name != '' THEN excluded.document_name ELSE opened_books.document_name END;";
 
     char* error_message = nullptr;
     int error_code = sqlite3_exec(global_db, utf8_encode(ss.str()).c_str(), null_callback, 0, &error_message);
@@ -784,6 +834,66 @@ bool DatabaseManager::update_book(const std::string& path, float zoom_level, flo
         "update_book",
         error_code,
         error_message);
+}
+
+bool DatabaseManager::update_book_visual_overrides(const std::string& checksum, const DocumentVisualOverrides& overrides) {
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db || checksum.empty()) return false;
+
+    std::wstringstream ss;
+    ss << L"INSERT INTO opened_books(path, zoom_level, offset_x, offset_y, last_access_time, color_mode, two_page_mode, rotation) VALUES ('"
+       << esc(checksum) << L"', 1.0, 0.0, 0.0, datetime('now'), ";
+    if (overrides.color_mode.has_value()) {
+        ss << L"'" << esc(overrides.color_mode.value()) << L"', ";
+    }
+    else {
+        ss << L"NULL, ";
+    }
+    if (overrides.two_page_mode.has_value()) {
+        ss << (overrides.two_page_mode.value() ? 1 : 0) << L", ";
+    }
+    else {
+        ss << L"NULL, ";
+    }
+    if (overrides.rotation_index.has_value()) {
+        int rot = overrides.rotation_index.value() % 4;
+        if (rot < 0) rot += 4;
+        ss << rot << L") ";
+    }
+    else {
+        ss << L"NULL) ";
+    }
+    ss << L"ON CONFLICT(path) DO UPDATE SET "
+          L"color_mode=excluded.color_mode, "
+          L"two_page_mode=excluded.two_page_mode, "
+          L"rotation=excluded.rotation;";
+
+    char* error_message = nullptr;
+    int error_code = sqlite3_exec(global_db, utf8_encode(ss.str()).c_str(), null_callback, 0, &error_message);
+    return handle_error("update_book_visual_overrides", error_code, error_message);
+}
+
+bool DatabaseManager::select_book_visual_overrides(const std::string& checksum, DocumentVisualOverrides& out_overrides) {
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    out_overrides = {};
+    if (!global_db || checksum.empty()) return false;
+
+    std::wstringstream ss;
+    ss << L"SELECT color_mode, two_page_mode, rotation FROM opened_books WHERE path='" << esc(checksum) << L"' LIMIT 1;";
+    char* error_message = nullptr;
+    int error_code = sqlite3_exec(global_db, utf8_encode(ss.str()).c_str(), opened_book_visual_overrides_callback, &out_overrides, &error_message);
+    return handle_error("select_book_visual_overrides", error_code, error_message);
+}
+
+bool DatabaseManager::clear_book_visual_overrides(const std::string& checksum) {
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db || checksum.empty()) return false;
+
+    std::wstringstream ss;
+    ss << L"UPDATE opened_books SET color_mode=NULL, two_page_mode=NULL, rotation=NULL WHERE path='" << esc(checksum) << L"';";
+    char* error_message = nullptr;
+    int error_code = sqlite3_exec(global_db, utf8_encode(ss.str()).c_str(), null_callback, 0, &error_message);
+    return handle_error("clear_book_visual_overrides", error_code, error_message);
 }
 
 bool DatabaseManager::insert_mark(
@@ -1902,6 +2012,7 @@ void DatabaseManager::ensure_schema_compatibility() {
     std::vector<std::function<bool()>> migrations;
     migrations.push_back([this]() { return migrate_version_0_to_1(); });
     migrations.push_back([this]() { return migrate_version_1_to_2(); });
+    migrations.push_back([this]() { return migrate_version_2_to_3(); });
 
     assert(migrations.size() == DATABASE_VERSION);
 
@@ -1945,6 +2056,48 @@ bool DatabaseManager::get_pragma_value(const char* pragma_name, std::string& out
     char* error_message = nullptr;
     int rc = sqlite3_exec(db, sql.c_str(), journal_mode_callback, &out_value, &error_message);
     return handle_error("get_pragma_value", rc, error_message);
+}
+
+bool DatabaseManager::migrate_version_2_to_3() {
+    std::lock_guard<std::recursive_mutex> lock(db_mutex);
+    if (!global_db) return false;
+    qDebug() << "Migrating database from version 2 to 3";
+
+    std::vector<std::string> existing_columns;
+    char* error_message = nullptr;
+    int info_rc = sqlite3_exec(global_db, "PRAGMA table_info(opened_books);", table_info_name_callback, &existing_columns, &error_message);
+    if (!handle_error("migrate_version_2_to_3 (table_info)", info_rc, error_message)) {
+        return false;
+    }
+
+    auto has_col = [&](const char* name) {
+        return std::find(existing_columns.begin(), existing_columns.end(), name) != existing_columns.end();
+    };
+
+    std::vector<std::string> queries_to_run;
+    if (!has_col("color_mode")) {
+        queries_to_run.push_back("ALTER TABLE opened_books ADD COLUMN color_mode TEXT;");
+    }
+    if (!has_col("two_page_mode")) {
+        queries_to_run.push_back("ALTER TABLE opened_books ADD COLUMN two_page_mode INTEGER;");
+    }
+    if (!has_col("rotation")) {
+        queries_to_run.push_back("ALTER TABLE opened_books ADD COLUMN rotation INTEGER;");
+    }
+    queries_to_run.push_back("PRAGMA user_version = 3;");
+
+    std::string transaction = "BEGIN TRANSACTION;\n";
+    for (const auto& q : queries_to_run) {
+        transaction += q + "\n";
+    }
+    transaction += "COMMIT;";
+
+    if (!run_schema_query(transaction.c_str())) {
+        qDebug() << "Error: Could not migrate database from version 2 to version 3, rolling back ...";
+        run_schema_query("ROLLBACK;");
+        return false;
+    }
+    return true;
 }
 
 bool DatabaseManager::migrate_version_1_to_2() {

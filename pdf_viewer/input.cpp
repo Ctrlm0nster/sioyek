@@ -6392,6 +6392,205 @@ public:
     bool requires_document() { return false; }
 };
 
+class ExportMarkdownNotesCommand : public Command {
+public:
+    static inline const std::string cname = "export_markdown_notes";
+    static inline const std::string hname = "Export document highlights and bookmarks to a Markdown file";
+    std::optional<std::wstring> file_name = {};
+    ExportMarkdownNotesCommand(MainWidget* w) : Command(cname, w) {};
+
+    std::optional<Requirement> next_requirement(MainWidget* w) override {
+        if (file_name.has_value()) return {};
+        return Requirement{ RequirementType::File, "Markdown file" };
+    }
+
+    void set_file_requirement(std::wstring value) override {
+        file_name = value;
+    }
+
+    void perform() override {
+        if (file_name.has_value()) {
+            widget->export_markdown_notes(file_name.value());
+        }
+    }
+};
+
+class CopyMarkdownNotesCommand : public Command {
+public:
+    static inline const std::string cname = "copy_markdown_notes";
+    static inline const std::string hname = "Copy document highlights and bookmarks as Markdown";
+    CopyMarkdownNotesCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->copy_markdown_notes();
+    }
+};
+
+class CopyBibtexCommand : public Command {
+public:
+    static inline const std::string cname = "copy_bibtex";
+    static inline const std::string hname = "Extract DOI/arXiv metadata and copy BibTeX citation";
+    CopyBibtexCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->copy_bibtex();
+    }
+};
+
+class OpenDetectedDoiCommand : public Command {
+public:
+    static inline const std::string cname = "open_detected_doi";
+    static inline const std::string hname = "Open DOI or arXiv link detected on first pages";
+    OpenDetectedDoiCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->open_detected_doi();
+    }
+};
+
+class ClearDocumentVisualOverridesCommand : public Command {
+public:
+    static inline const std::string cname = "clear_document_visual_overrides";
+    static inline const std::string hname = "Reset per-document color, two-page, and rotation overrides";
+    ClearDocumentVisualOverridesCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->clear_document_visual_overrides();
+    }
+};
+
+class ToggleColumnModeCommand : public Command {
+public:
+    static inline const std::string cname = "toggle_column_mode";
+    static inline const std::string hname = "Toggle multi-column research reading mode";
+    ToggleColumnModeCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->toggle_column_reading_mode();
+    }
+};
+
+class NextColumnCommand : public Command {
+public:
+    static inline const std::string cname = "next_column";
+    static inline const std::string hname = "Move to the next text column (or next page)";
+    NextColumnCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->next_column();
+    }
+};
+
+class PrevColumnCommand : public Command {
+public:
+    static inline const std::string cname = "prev_column";
+    static inline const std::string hname = "Move to the previous text column (or previous page)";
+    PrevColumnCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->prev_column();
+    }
+};
+
+class FitToColumnWidthCommand : public Command {
+public:
+    static inline const std::string cname = "fit_to_column_width";
+    static inline const std::string hname = "Zoom to fit the active text column width";
+    FitToColumnWidthCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->fit_to_column_width();
+    }
+};
+
+class SplitVerticalCommand : public Command {
+public:
+    static inline const std::string cname = "split_vertical";
+    static inline const std::string hname = "Split window into side-by-side panes";
+    SplitVerticalCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->handle_split_view(Qt::Horizontal);
+    }
+};
+
+class SplitHorizontalCommand : public Command {
+public:
+    static inline const std::string cname = "split_horizontal";
+    static inline const std::string hname = "Split window into top-and-bottom panes";
+    SplitHorizontalCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->handle_split_view(Qt::Vertical);
+    }
+};
+
+class CloseSplitCommand : public Command {
+public:
+    static inline const std::string cname = "close_split";
+    static inline const std::string hname = "Close secondary split pane";
+    CloseSplitCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->close_split();
+    }
+};
+
+class SwitchSplitPaneCommand : public Command {
+public:
+    static inline const std::string cname = "switch_split_pane";
+    static inline const std::string hname = "Switch keyboard focus between split panes";
+    SwitchSplitPaneCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->switch_split_pane();
+    }
+};
+
+class ToggleSplitSyncCommand : public Command {
+public:
+    static inline const std::string cname = "toggle_split_sync";
+    static inline const std::string hname = "Synchronize scrolling between split panes";
+    ToggleSplitSyncCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->toggle_split_sync();
+    }
+};
+
+class SwapSplitPanesCommand : public Command {
+public:
+    static inline const std::string cname = "swap_split_panes";
+    static inline const std::string hname = "Swap the positions of split panes";
+    SwapSplitPanesCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->swap_split_panes();
+    }
+};
+
+class ToggleThumbnailGridCommand : public Command {
+public:
+    static inline const std::string cname = "toggle_thumbnail_grid";
+    static inline const std::string hname = "Toggle visual page thumbnail grid overlay";
+    ToggleThumbnailGridCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->toggle_thumbnail_grid();
+    }
+};
+
+class ToggleAnnotationDrawerCommand : public Command {
+public:
+    static inline const std::string cname = "toggle_annotation_drawer";
+    static inline const std::string hname = "Toggle collapsible annotation and bookmark side drawer";
+    ToggleAnnotationDrawerCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->toggle_annotation_drawer();
+    }
+};
+
 class WriteAnnotationsFileCommand : public Command {
 public:
     static inline const std::string cname = "write_annotations_file";
@@ -7577,6 +7776,23 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<NoopCommand>();
     register_command<ImportCommand>();
     register_command<ExportCommand>();
+    register_command<ExportMarkdownNotesCommand>();
+    register_command<CopyMarkdownNotesCommand>();
+    register_command<CopyBibtexCommand>();
+    register_command<OpenDetectedDoiCommand>();
+    register_command<ClearDocumentVisualOverridesCommand>();
+    register_command<ToggleColumnModeCommand>();
+    register_command<NextColumnCommand>();
+    register_command<PrevColumnCommand>();
+    register_command<FitToColumnWidthCommand>();
+    register_command<SplitVerticalCommand>();
+    register_command<SplitHorizontalCommand>();
+    register_command<CloseSplitCommand>();
+    register_command<SwitchSplitPaneCommand>();
+    register_command<ToggleSplitSyncCommand>();
+    register_command<SwapSplitPanesCommand>();
+    register_command<ToggleThumbnailGridCommand>();
+    register_command<ToggleAnnotationDrawerCommand>();
     register_command<WriteAnnotationsFileCommand>();
     register_command<LoadAnnotationsFileCommand>();
     register_command<LoadAnnotationsFileSyncDeletedCommand>();

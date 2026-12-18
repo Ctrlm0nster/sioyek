@@ -2052,6 +2052,9 @@ QCommandLineParser* get_command_line_parser() {
     QCommandLineOption wait_for_response_option("wait-for-response", "Wait for the command to finish before returning.");
     parser->addOption(wait_for_response_option);
 
+    QCommandLineOption get_state_option("get-state", "Print the active window state as compact JSON.");
+    parser->addOption(get_state_option);
+
     QCommandLineOption no_auto_config_option("no-auto-config", "Disables all config files except the ones next to the executable. Used mainly for testing.");
     parser->addOption(no_auto_config_option);
 
@@ -4309,4 +4312,123 @@ bool stext_page_has_lines(fz_stext_page* page) {
         }
     }
     return false;
+}
+
+static std::string trim_trailing_citation_punct(std::string s) {
+    while (!s.empty()) {
+        char ch = s.back();
+        if (ch == '.' || ch == ',' || ch == ';' || ch == ':' || ch == '>' || ch == ']' || ch == '\'' || ch == '"') {
+            s.pop_back();
+        }
+        else if (ch == ')') {
+            // Preserve balanced closing paren in DOIs such as S0000-0000(01)00001-X.
+            size_t opens = static_cast<size_t>(std::count(s.begin(), s.end(), '('));
+            size_t closes = static_cast<size_t>(std::count(s.begin(), s.end(), ')'));
+            if (closes > opens) {
+                s.pop_back();
+            }
+            else {
+                break;
+            }
+        }
+        else {
+            break;
+        }
+    }
+    return s;
+}
+
+ExtractedCitation extract_citation_identifiers(const std::wstring& text) {
+    ExtractedCitation res;
+    if (text.empty()) {
+        return res;
+    }
+
+    try {
+        // Match standard Crossref DOIs (10.<registrant>/<suffix>).
+        static const std::wregex doi_regex(
+            L"\\b10\\.\\d{4,9}/[^\\s\"'<>\\[\\]]+",
+            std::regex_constants::icase);
+        std::wsmatch match;
+        if (std::regex_search(text, match, doi_regex)) {
+            res.doi = trim_trailing_citation_punct(utf8_encode(match.str(0)));
+        }
+    }
+    catch (const std::regex_error&) {
+    }
+
+    try {
+        static const std::wregex arxiv_regex(
+            L"(?:arXiv\\s*:\\s*|arxiv\\.org/(?:abs|pdf)/)([0-9]{4}\\.[0-9]{4,5}(?:v[0-9]+)?|[a-z-]+/[0-9]{7})",
+            std::regex_constants::icase);
+        std::wsmatch match;
+        if (std::regex_search(text, match, arxiv_regex) && match.size() > 1) {
+            res.arxiv_id = trim_trailing_citation_punct(utf8_encode(match.str(1)));
+        }
+    }
+    catch (const std::regex_error&) {
+    }
+
+    return res;
+}
+
+std::wstring format_bibtex_entry(const ExtractedCitation& citation, const std::wstring& fallback_title) {
+    std::wstring effective_title = !citation.title.empty() ? citation.title : fallback_title;
+    std::string key_author = "ref";
+    if (!citation.author.empty()) {
+        std::string author_utf8 = utf8_encode(citation.author);
+        std::string token;
+        for (char c : author_utf8) {
+            unsigned char uc = static_cast<unsigned char>(c);
+            if (std::isalpha(uc)) {
+                token.push_back(static_cast<char>(std::tolower(uc)));
+            }
+            else if (!token.empty()) {
+                break;
+            }
+        }
+        if (!token.empty()) {
+            key_author = token;
+        }
+    }
+    std::string key_year = !citation.year.empty() ? citation.year : "";
+    std::string bib_key = key_author + key_year;
+    if (bib_key == "ref" && !citation.arxiv_id.empty()) {
+        bib_key = "arxiv_" + citation.arxiv_id;
+    }
+
+    std::wstringstream ss;
+    if (!citation.doi.empty()) {
+        ss << L"@article{" << utf8_decode(bib_key) << L",\n";
+    }
+    else {
+        ss << L"@misc{" << utf8_decode(bib_key) << L",\n";
+    }
+
+    if (!effective_title.empty()) {
+        ss << L"  title = {" << effective_title << L"},\n";
+    }
+    if (!citation.author.empty()) {
+        ss << L"  author = {" << citation.author << L"},\n";
+    }
+    if (!citation.year.empty()) {
+        ss << L"  year = {" << utf8_decode(citation.year) << L"},\n";
+    }
+    if (!citation.doi.empty()) {
+        ss << L"  doi = {" << utf8_decode(citation.doi) << L"},\n";
+        ss << L"  url = {https://doi.org/" << utf8_decode(citation.doi) << L"},\n";
+    }
+    if (!citation.arxiv_id.empty()) {
+        ss << L"  eprint = {" << utf8_decode(citation.arxiv_id) << L"},\n";
+        ss << L"  archivePrefix = {arXiv},\n";
+        if (citation.doi.empty()) {
+            ss << L"  url = {https://arxiv.org/abs/" << utf8_decode(citation.arxiv_id) << L"},\n";
+        }
+    }
+    std::wstring out = ss.str();
+    if (out.size() >= 2 && out[out.size() - 2] == L',') {
+        out.erase(out.size() - 2, 1);
+    }
+    out += L"}";
+    return out;
 }

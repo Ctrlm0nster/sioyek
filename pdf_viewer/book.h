@@ -55,6 +55,12 @@ struct OpenedBookState {
     int line_index = -1;
 };
 
+struct DocumentVisualOverrides {
+    std::optional<std::string> color_mode;
+    std::optional<bool> two_page_mode;
+    std::optional<int> rotation_index;
+};
+
 struct Annotation {
     virtual ~Annotation() = default;
     std::string creation_time;

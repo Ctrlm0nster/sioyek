@@ -133,19 +133,23 @@ fz_stext_page* try_new_stext_page(fz_context* ctx, fz_document* doc, int page_in
     return stext;
 }
 
-bool try_lookup_metadata_title(fz_context* ctx, fz_document* doc, char* buf, int buf_size) {
-    if (!doc || !buf || buf_size <= 0) return false;
+bool try_lookup_metadata(fz_context* ctx, fz_document* doc, const char* key, char* buf, int buf_size) {
+    if (!ctx || !doc || !key || !buf || buf_size <= 0) return false;
     buf[0] = '\0';
     int res = -1;
     fz_var(res);
     fz_try(ctx) {
-        res = fz_lookup_metadata(ctx, doc, FZ_META_INFO_TITLE, buf, buf_size);
+        res = fz_lookup_metadata(ctx, doc, key, buf, buf_size);
     }
     fz_catch(ctx) {
         buf[0] = '\0';
         res = -1;
     }
     return res >= 0;
+}
+
+bool try_lookup_metadata_title(fz_context* ctx, fz_document* doc, char* buf, int buf_size) {
+    return try_lookup_metadata(ctx, doc, FZ_META_INFO_TITLE, buf, buf_size);
 }
 
 bool try_load_page_and_pdf_page(
@@ -4496,6 +4500,7 @@ void Document::clear_document_caches() {
     cached_num_pages = {};
     cached_fastread_highlights.clear();
     cached_highlighted_character_masks.clear();
+    cached_page_columns.clear();
     cached_line_texts.clear();
     cached_page_line_rects.clear();
     cached_page_index.clear();
@@ -5242,6 +5247,15 @@ std::optional<Document*> DocumentManager::get_cached_document(const std::wstring
 int Document::find_highlight_index_with_uuid(const std::string& uuid) {
     for (int i = 0; i < highlights.size(); i++) {
         if (highlights[i].uuid == uuid) return i;
+    }
+    return -1;
+}
+
+int Document::find_bookmark_index_with_uuid(const std::string& uuid) const {
+    for (size_t i = 0; i < bookmarks.size(); ++i) {
+        if (bookmarks[i].uuid == uuid) {
+            return static_cast<int>(i);
+        }
     }
     return -1;
 }
@@ -6107,4 +6121,299 @@ fz_stext_char* Document::get_next_char_after_selection(int page_number, fz_point
         }
     }
     return nullptr;
+}
+
+std::wstring Document::get_metadata_value(const char* key) const {
+    if (!context || !doc || !key) return L"";
+    char buf[1024];
+    if (try_lookup_metadata(context, doc, key, buf, sizeof(buf))) {
+        return utf8_decode(buf);
+    }
+    return L"";
+}
+
+ExtractedCitation Document::extract_citation_metadata() {
+    std::wstring page_text;
+    const int pages_to_scan = std::min(2, num_pages());
+    for (int p = 0; p < pages_to_scan; ++p) {
+        fz_stext_page* stext = get_stext_with_page_number(p);
+        if (!stext) continue;
+        std::vector<fz_stext_char*> flat_chars;
+        get_flat_chars_from_stext_page(stext, flat_chars, false);
+        for (fz_stext_char* ch : flat_chars) {
+            if (!ch) continue;
+            page_text.push_back(static_cast<wchar_t>(ch->c));
+        }
+        page_text.push_back(L'\n');
+    }
+
+    ExtractedCitation cit = extract_citation_identifiers(page_text);
+    cit.title = get_metadata_value(FZ_META_INFO_TITLE);
+    if (cit.title.empty()) {
+        cit.title = detect_paper_name();
+    }
+    cit.author = get_metadata_value(FZ_META_INFO_AUTHOR);
+    std::wstring cdate = get_metadata_value("info:CreationDate");
+    std::string cdate_utf8 = utf8_encode(cdate);
+    for (size_t i = 0; i + 4 <= cdate_utf8.size(); ++i) {
+        if ((cdate_utf8[i] == '1' || cdate_utf8[i] == '2') &&
+            std::isdigit(static_cast<unsigned char>(cdate_utf8[i + 1])) &&
+            std::isdigit(static_cast<unsigned char>(cdate_utf8[i + 2])) &&
+            std::isdigit(static_cast<unsigned char>(cdate_utf8[i + 3]))) {
+            cit.year = cdate_utf8.substr(i, 4);
+            break;
+        }
+    }
+    return cit;
+}
+
+std::wstring Document::export_annotations_markdown(const std::wstring& display_title) const {
+    struct TocSectionEntry {
+        float abs_y;
+        int depth;
+        std::wstring title;
+    };
+    std::vector<TocSectionEntry> toc_sections;
+
+    std::vector<float> local_accum;
+    {
+        std::lock_guard<std::recursive_mutex> guard(const_cast<std::recursive_mutex&>(page_dims_mutex));
+        local_accum = accum_page_heights;
+    }
+    auto page_to_y = [&](int page, float rel_y) -> float {
+        if (page >= 0 && static_cast<size_t>(page) < local_accum.size()) {
+            return local_accum[page] + std::max(0.0f, rel_y);
+        }
+        return rel_y;
+    };
+    auto y_to_page_1based = [&](float y) -> int {
+        if (local_accum.empty()) return 1;
+        auto it = std::upper_bound(local_accum.begin(), local_accum.end(), y);
+        int idx = static_cast<int>(it - local_accum.begin()) - 1;
+        return std::max(0, idx) + 1;
+    };
+
+    const auto& roots = !top_level_toc_nodes.empty() ? top_level_toc_nodes : created_top_level_toc_nodes;
+    std::function<void(const std::vector<TocNode*>&, int)> collect_toc =
+        [&](const std::vector<TocNode*>& nodes, int depth) {
+            for (const TocNode* n : nodes) {
+                if (!n) continue;
+                toc_sections.push_back({page_to_y(n->page, n->y), depth, n->title});
+                collect_toc(n->children, depth + 1);
+            }
+        };
+    collect_toc(roots, 0);
+    std::sort(toc_sections.begin(), toc_sections.end(),
+              [](const TocSectionEntry& a, const TocSectionEntry& b) { return a.abs_y < b.abs_y; });
+
+    struct NoteItem {
+        float abs_y;
+        std::wstring kind;
+        std::wstring body;
+        std::wstring note;
+    };
+    std::vector<NoteItem> items;
+    for (const Highlight& hl : get_highlights_sorted()) {
+        float y = std::min(hl.selection_begin.y, hl.selection_end.y);
+        std::wstring kind = L"Highlight ";
+        kind.push_back(static_cast<wchar_t>(hl.type));
+        items.push_back({y, kind, hl.description, hl.text_annot});
+    }
+    for (const BookMark& bm : get_sorted_bookmarks()) {
+        float y = bm.begin_y > -1.0f ? bm.begin_y : bm.y_offset_;
+        items.push_back({y, L"Bookmark", bm.description, L""});
+    }
+    std::sort(items.begin(), items.end(), [](const NoteItem& a, const NoteItem& b) { return a.abs_y < b.abs_y; });
+
+    std::wstring doc_title = display_title;
+    if (doc_title.empty()) {
+        doc_title = Path(file_name).filename().value_or(file_name);
+    }
+
+    std::wstringstream out;
+    out << L"# " << doc_title << L"\n\n";
+    if (items.empty()) {
+        out << L"_No highlights or bookmarks recorded._\n";
+        return out.str();
+    }
+
+    std::wstring active_section;
+    for (const auto& item : items) {
+        std::wstring section_name = L"Document Notes";
+        for (const auto& sec : toc_sections) {
+            if (sec.abs_y <= item.abs_y + 1.0f) {
+                section_name = sec.title;
+            }
+            else {
+                break;
+            }
+        }
+        if (section_name != active_section) {
+            active_section = section_name;
+            out << L"## " << active_section << L"\n\n";
+        }
+        int page1 = y_to_page_1based(item.abs_y);
+        out << L"- **[" << item.kind << L" · p. " << page1 << L"]** " << item.body << L"\n";
+        if (!item.note.empty()) {
+            out << L"  - *Note:* " << item.note << L"\n";
+        }
+    }
+    return out.str();
+}
+
+std::vector<ColumnSpan> Document::get_page_columns(int page) {
+    auto cached = cached_page_columns.find(page);
+    if (cached != cached_page_columns.end()) {
+        return cached->second;
+    }
+
+    float pw = get_page_width(page);
+    float ph = get_page_height(page);
+    if (pw <= 0.0f || ph <= 0.0f || page < 0 || page >= num_pages()) {
+        return {};
+    }
+
+    constexpr int kBins = 128;
+    std::array<bool, kBins> occupied{};
+    struct LineSpan {
+        float x0;
+        float x1;
+        float y0;
+        float y1;
+    };
+    std::vector<LineSpan> lines;
+
+    if (fz_stext_page* stext = get_stext_with_page_number(page)) {
+        LL_ITER(block, stext->first_block) {
+            if (!block || block->type != FZ_STEXT_BLOCK_TEXT) continue;
+            LL_ITER(line, block->u.t.first_line) {
+                if (!line) continue;
+                float lx0 = line->bbox.x0;
+                float lx1 = line->bbox.x1;
+                float ly0 = line->bbox.y0;
+                float ly1 = line->bbox.y1;
+                float lw = lx1 - lx0;
+                // Ignore empty lines and full-width spanning titles/headers/abstracts when finding gutters.
+                if (lw <= 1.0f || lw > pw * 0.62f) continue;
+                lines.push_back({std::clamp(lx0, 0.0f, pw), std::clamp(lx1, 0.0f, pw),
+                                 std::clamp(ly0, 0.0f, ph), std::clamp(ly1, 0.0f, ph)});
+                int b0 = std::clamp(static_cast<int>((lx0 / pw) * kBins), 0, kBins - 1);
+                int b1 = std::clamp(static_cast<int>((lx1 / pw) * kBins), 0, kBins - 1);
+                for (int b = b0; b <= b1; ++b) {
+                    occupied[b] = true;
+                }
+            }
+        }
+    }
+
+    // Fallback for scanned PDFs without stext lines: inspect small pixmap luminance columns.
+    if (lines.empty()) {
+        if (fz_pixmap* pix = get_small_pixmap(page)) {
+            if (pix->w > 0 && pix->h > 0 && pix->samples && pix->n >= 1) {
+                for (int b = 0; b < kBins; ++b) {
+                    int px0 = (b * pix->w) / kBins;
+                    int px1 = std::max(px0 + 1, ((b + 1) * pix->w) / kBins);
+                    int dark_pixels = 0;
+                    for (int y = 0; y < pix->h; y += 2) {
+                        const unsigned char* row = pix->samples + static_cast<size_t>(y) * pix->stride;
+                        for (int x = px0; x < px1; ++x) {
+                            if (row[x * pix->n] < 235) {
+                                ++dark_pixels;
+                            }
+                        }
+                    }
+                    if (dark_pixels >= 3) {
+                        occupied[b] = true;
+                    }
+                }
+            }
+        }
+    }
+
+    // Bridge 1-bin micro-gaps and partition occupied bin runs separated by >= 3 empty bins (~2.3% width).
+    std::vector<std::pair<int, int>> bin_runs;
+    int run_start = -1;
+    int empty_run = 0;
+    for (int b = 0; b < kBins; ++b) {
+        if (occupied[b]) {
+            if (run_start == -1) {
+                run_start = b;
+            }
+            empty_run = 0;
+        }
+        else if (run_start != -1) {
+            ++empty_run;
+            if (empty_run >= 3) {
+                int run_end = b - empty_run;
+                if ((run_end - run_start + 1) >= 8) {
+                    bin_runs.emplace_back(run_start, run_end);
+                }
+                run_start = -1;
+                empty_run = 0;
+            }
+        }
+    }
+    if (run_start != -1) {
+        int run_end = kBins - 1 - empty_run;
+        if ((run_end - run_start + 1) >= 8) {
+            bin_runs.emplace_back(run_start, run_end);
+        }
+    }
+
+    std::vector<ColumnSpan> cols;
+    if (bin_runs.size() <= 1) {
+        float x0 = 0.0f;
+        float x1 = pw;
+        float top_y = 0.0f;
+        float bottom_y = ph;
+        if (!lines.empty()) {
+            x0 = pw;
+            x1 = 0.0f;
+            top_y = ph;
+            bottom_y = 0.0f;
+            for (const auto& ln : lines) {
+                x0 = std::min(x0, ln.x0);
+                x1 = std::max(x1, ln.x1);
+                top_y = std::min(top_y, ln.y0);
+                bottom_y = std::max(bottom_y, ln.y1);
+            }
+        }
+        cols.push_back({x0 - pw * 0.5f, x1 - pw * 0.5f, top_y, bottom_y});
+    }
+    else {
+        cols.reserve(bin_runs.size());
+        for (const auto& run : bin_runs) {
+            float rx0 = (static_cast<float>(run.first) / kBins) * pw;
+            float rx1 = (static_cast<float>(run.second + 1) / kBins) * pw;
+            float cx0 = rx0;
+            float cx1 = rx1;
+            float ctop = 0.0f;
+            float cbot = ph;
+            if (!lines.empty()) {
+                bool found = false;
+                for (const auto& ln : lines) {
+                    float mid = 0.5f * (ln.x0 + ln.x1);
+                    if (mid >= rx0 && mid <= rx1) {
+                        if (!found) {
+                            cx0 = ln.x0;
+                            cx1 = ln.x1;
+                            ctop = ln.y0;
+                            cbot = ln.y1;
+                            found = true;
+                        }
+                        else {
+                            cx0 = std::min(cx0, ln.x0);
+                            cx1 = std::max(cx1, ln.x1);
+                            ctop = std::min(ctop, ln.y0);
+                            cbot = std::max(cbot, ln.y1);
+                        }
+                    }
+                }
+            }
+            cols.push_back({cx0 - pw * 0.5f, cx1 - pw * 0.5f, ctop, cbot});
+        }
+    }
+
+    cached_page_columns[page] = cols;
+    return cols;
 }

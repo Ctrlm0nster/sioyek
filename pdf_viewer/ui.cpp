@@ -3,6 +3,7 @@
 #include <qfiledialog.h>
 
 #include <QItemSelectionModel>
+#include <QLabel>
 #include <QTapGesture>
 #include <main_widget.h>
 
@@ -1858,4 +1859,264 @@ void MyLineEdit::keyPressEvent(QKeyEvent* event) {
 
     return QLineEdit::keyPressEvent(event);
 
+}
+
+AnnotationDrawerFilterModel::AnnotationDrawerFilterModel(bool fuzzy, QObject* parent)
+    : MySortFilterProxyModel(fuzzy, false) {
+    setParent(parent);
+    setFilterCaseSensitivity(Qt::CaseInsensitive);
+}
+
+void AnnotationDrawerFilterModel::set_category_filter(CategoryMode mode, char highlight_type) {
+#if QT_VERSION >= QT_VERSION_CHECK(6, 10, 0)
+    beginFilterChange();
+    category_mode = mode;
+    filter_highlight_type = highlight_type;
+    endFilterChange(QSortFilterProxyModel::Direction::Rows);
+#else
+    category_mode = mode;
+    filter_highlight_type = highlight_type;
+    invalidateFilter();
+#endif
+}
+
+bool AnnotationDrawerFilterModel::filterAcceptsRow(int sourceRow, const QModelIndex& sourceParent) const {
+    if (sourceModel() != nullptr && category_mode != CategoryAll) {
+        QModelIndex idx = sourceModel()->index(sourceRow, 0, sourceParent);
+        bool is_hl = idx.data(AnnotationDrawerWidget::RoleIsHighlight).toBool();
+        char type_char = static_cast<char>(idx.data(AnnotationDrawerWidget::RoleTypeChar).toInt());
+        if (category_mode == CategoryHighlightsOnly && !is_hl) return false;
+        if (category_mode == CategoryBookmarksOnly && is_hl) return false;
+        if (category_mode == CategoryHighlightType && (!is_hl || type_char != filter_highlight_type)) return false;
+    }
+    return MySortFilterProxyModel::filterAcceptsRow(sourceRow, sourceParent);
+}
+
+AnnotationDrawerWidget::AnnotationDrawerWidget(bool fuzzy, QWidget* parent)
+    : QWidget(parent) {
+    setMinimumWidth(240);
+
+    QVBoxLayout* root = new QVBoxLayout(this);
+    root->setContentsMargins(6, 6, 6, 6);
+    root->setSpacing(6);
+
+    QHBoxLayout* header = new QHBoxLayout();
+    header->setContentsMargins(0, 0, 0, 0);
+    title_label = new QLabel("Annotations & Bookmarks", this);
+    close_btn = new QPushButton("×", this);
+    close_btn->setFixedSize(24, 24);
+    close_btn->setToolTip("Close annotation drawer");
+    header->addWidget(title_label, 1);
+    header->addWidget(close_btn);
+    root->addLayout(header);
+
+    QHBoxLayout* filter_row = new QHBoxLayout();
+    filter_row->setContentsMargins(0, 0, 0, 0);
+    search_edit = new QLineEdit(this);
+    search_edit->setPlaceholderText("Filter text or note...");
+    search_edit->setClearButtonEnabled(true);
+    search_edit->installEventFilter(this);
+
+    category_combo = new QComboBox(this);
+    category_combo->addItem("All", QVariant(AnnotationDrawerFilterModel::CategoryAll));
+    category_combo->addItem("Highlights", QVariant(AnnotationDrawerFilterModel::CategoryHighlightsOnly));
+    category_combo->addItem("Bookmarks", QVariant(AnnotationDrawerFilterModel::CategoryBookmarksOnly));
+    filter_row->addWidget(search_edit, 1);
+    filter_row->addWidget(category_combo);
+    root->addLayout(filter_row);
+
+    source_model = new QStandardItemModel(this);
+    proxy_model = new AnnotationDrawerFilterModel(fuzzy, this);
+    proxy_model->setSourceModel(source_model);
+
+    list_view = new QListView(this);
+    list_view->setModel(proxy_model);
+    list_view->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    list_view->setSelectionMode(QAbstractItemView::SingleSelection);
+    list_view->setWordWrap(true);
+    list_view->installEventFilter(this);
+    root->addWidget(list_view, 1);
+
+    QHBoxLayout* edit_row = new QHBoxLayout();
+    edit_row->setContentsMargins(0, 0, 0, 0);
+    note_edit = new QLineEdit(this);
+    note_edit->setPlaceholderText("Edit note / bookmark text...");
+    note_edit->installEventFilter(this);
+    save_note_btn = new QPushButton("Save", this);
+    delete_btn = new QPushButton("Delete", this);
+    edit_row->addWidget(note_edit, 1);
+    edit_row->addWidget(save_note_btn);
+    edit_row->addWidget(delete_btn);
+    root->addLayout(edit_row);
+
+    connect(close_btn, &QPushButton::clicked, this, &AnnotationDrawerWidget::closeRequested);
+    connect(search_edit, &QLineEdit::textChanged, proxy_model, &MySortFilterProxyModel::setFilterCustom);
+    connect(category_combo, QOverload<int>::of(&QComboBox::currentIndexChanged), this, [this](int index) {
+        if (index < 0) return;
+        int mode_val = category_combo->itemData(index, Qt::UserRole).toInt();
+        int type_val = category_combo->itemData(index, Qt::UserRole + 1).toInt();
+        proxy_model->set_category_filter(static_cast<AnnotationDrawerFilterModel::CategoryMode>(mode_val),
+                                         static_cast<char>(type_val));
+    });
+    connect(list_view, &QListView::clicked, this, [this](const QModelIndex& proxy_idx) {
+        QModelIndex src_idx = proxy_model->mapToSource(proxy_idx);
+        if (!src_idx.isValid()) return;
+        update_editor_from_selection();
+        float offset_y = src_idx.data(RoleOffsetY).toFloat();
+        emit jumpRequested(offset_y);
+    });
+    connect(list_view, &QListView::activated, this, [this](const QModelIndex& proxy_idx) {
+        QModelIndex src_idx = proxy_model->mapToSource(proxy_idx);
+        if (!src_idx.isValid()) return;
+        float offset_y = src_idx.data(RoleOffsetY).toFloat();
+        emit jumpRequested(offset_y);
+    });
+    connect(list_view->selectionModel(), &QItemSelectionModel::selectionChanged, this, [this](const QItemSelection&, const QItemSelection&) {
+        update_editor_from_selection();
+    });
+
+    auto trigger_save = [this]() {
+        auto src_idx = current_selected_source_index();
+        if (!src_idx.has_value()) return;
+        bool is_hl = src_idx->data(RoleIsHighlight).toBool();
+        QString uuid = src_idx->data(RoleUuid).toString();
+        emit saveNoteRequested(is_hl, uuid, note_edit->text());
+    };
+    connect(save_note_btn, &QPushButton::clicked, this, trigger_save);
+    connect(note_edit, &QLineEdit::returnPressed, this, trigger_save);
+
+    connect(delete_btn, &QPushButton::clicked, this, [this]() {
+        auto src_idx = current_selected_source_index();
+        if (!src_idx.has_value()) return;
+        bool is_hl = src_idx->data(RoleIsHighlight).toBool();
+        QString uuid = src_idx->data(RoleUuid).toString();
+        emit deleteRequested(is_hl, uuid);
+    });
+
+    apply_theme_stylesheet();
+    update_editor_from_selection();
+}
+
+void AnnotationDrawerWidget::apply_theme_stylesheet() {
+    QString base_style = get_status_stylesheet();
+    setStyleSheet(base_style);
+    if (title_label) title_label->setStyleSheet(base_style);
+    if (search_edit) search_edit->setStyleSheet(base_style);
+    if (category_combo) category_combo->setStyleSheet(base_style);
+    if (list_view) list_view->setStyleSheet(base_style);
+    if (note_edit) note_edit->setStyleSheet(base_style);
+    if (save_note_btn) save_note_btn->setStyleSheet(base_style);
+    if (delete_btn) delete_btn->setStyleSheet(base_style);
+    if (close_btn) close_btn->setStyleSheet(base_style);
+}
+
+void AnnotationDrawerWidget::set_entries(const std::vector<DrawerAnnotationEntry>& entries, const std::wstring& doc_path, size_t signature) {
+    QString prev_uuid;
+    if (auto cur = current_selected_source_index()) {
+        prev_uuid = cur->data(RoleUuid).toString();
+    }
+
+    int prev_cat_mode = category_combo->currentData(Qt::UserRole).toInt();
+    int prev_cat_type = category_combo->currentData(Qt::UserRole + 1).toInt();
+
+    loaded_doc_path = doc_path;
+    loaded_signature = signature;
+    source_model->clear();
+
+    std::vector<char> seen_types;
+    int row_to_reselect = -1;
+    for (size_t i = 0; i < entries.size(); ++i) {
+        const auto& e = entries[i];
+        QString tag = e.is_highlight ? QString("[%1]").arg(QChar(e.type_char)) : QString("[BM]");
+        QString display_text = QString("p.%1 %2 %3").arg(e.page + 1).arg(tag, e.snippet);
+        if (e.is_highlight && !e.note.isEmpty()) {
+            display_text += QString("\n  Note: %1").arg(e.note);
+        }
+
+        QStandardItem* item = new QStandardItem(display_text);
+        item->setData(e.is_highlight, RoleIsHighlight);
+        item->setData(QString::fromStdString(e.uuid), RoleUuid);
+        item->setData(e.offset_y, RoleOffsetY);
+        item->setData(e.page, RolePage);
+        item->setData(static_cast<int>(e.type_char), RoleTypeChar);
+        item->setData(e.is_highlight ? e.note : e.snippet, RoleNote);
+        item->setData(e.snippet, RoleSnippet);
+        source_model->appendRow(item);
+
+        if (prev_uuid.size() > 0 && item->data(RoleUuid).toString() == prev_uuid) {
+            row_to_reselect = static_cast<int>(i);
+        }
+        if (e.is_highlight && e.type_char != 0 &&
+            std::find(seen_types.begin(), seen_types.end(), e.type_char) == seen_types.end()) {
+            seen_types.push_back(e.type_char);
+        }
+    }
+
+    std::sort(seen_types.begin(), seen_types.end());
+    category_combo->blockSignals(true);
+    category_combo->clear();
+    category_combo->addItem("All", QVariant(AnnotationDrawerFilterModel::CategoryAll));
+    category_combo->addItem("Highlights", QVariant(AnnotationDrawerFilterModel::CategoryHighlightsOnly));
+    category_combo->addItem("Bookmarks", QVariant(AnnotationDrawerFilterModel::CategoryBookmarksOnly));
+    int restore_idx = 0;
+    for (char tc : seen_types) {
+        category_combo->addItem(QString("Type '%1'").arg(QChar(tc)), QVariant(AnnotationDrawerFilterModel::CategoryHighlightType));
+        int added_idx = category_combo->count() - 1;
+        category_combo->setItemData(added_idx, QVariant(static_cast<int>(tc)), Qt::UserRole + 1);
+    }
+    for (int idx = 0; idx < category_combo->count(); ++idx) {
+        if (category_combo->itemData(idx, Qt::UserRole).toInt() == prev_cat_mode &&
+            category_combo->itemData(idx, Qt::UserRole + 1).toInt() == prev_cat_type) {
+            restore_idx = idx;
+            break;
+        }
+    }
+    category_combo->setCurrentIndex(restore_idx);
+    category_combo->blockSignals(false);
+    proxy_model->set_category_filter(
+        static_cast<AnnotationDrawerFilterModel::CategoryMode>(category_combo->itemData(restore_idx, Qt::UserRole).toInt()),
+        static_cast<char>(category_combo->itemData(restore_idx, Qt::UserRole + 1).toInt()));
+
+    if (row_to_reselect >= 0) {
+        QModelIndex src_idx = source_model->index(row_to_reselect, 0);
+        QModelIndex proxy_idx = proxy_model->mapFromSource(src_idx);
+        if (proxy_idx.isValid()) {
+            list_view->setCurrentIndex(proxy_idx);
+        }
+    }
+    update_editor_from_selection();
+}
+
+std::optional<QModelIndex> AnnotationDrawerWidget::current_selected_source_index() const {
+    QModelIndex proxy_idx = list_view->currentIndex();
+    if (!proxy_idx.isValid()) return {};
+    QModelIndex src_idx = proxy_model->mapToSource(proxy_idx);
+    if (!src_idx.isValid()) return {};
+    return src_idx;
+}
+
+void AnnotationDrawerWidget::update_editor_from_selection() {
+    auto src_idx = current_selected_source_index();
+    bool has_sel = src_idx.has_value();
+    note_edit->setEnabled(has_sel);
+    save_note_btn->setEnabled(has_sel);
+    delete_btn->setEnabled(has_sel);
+    if (has_sel) {
+        note_edit->setText(src_idx->data(RoleNote).toString());
+    }
+    else {
+        note_edit->clear();
+    }
+}
+
+bool AnnotationDrawerWidget::eventFilter(QObject* obj, QEvent* event) {
+    (void)obj;
+    if (event->type() == QEvent::KeyPress) {
+        QKeyEvent* ke = static_cast<QKeyEvent*>(event);
+        if (ke->key() == Qt::Key_Escape) {
+            emit closeRequested();
+            return true;
+        }
+    }
+    return QWidget::eventFilter(obj, event);
 }
