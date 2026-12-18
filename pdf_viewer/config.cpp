@@ -36,7 +36,8 @@ bool HORIZONTAL_SCROLL_PAST_PAGE_ENDS = false;
 bool SIMPLIFY_FREEHAND_DRAWINGS = true;
 bool RECTO_VERSO_ADJUSTMENT = false;
 bool KEYBOARD_SELECT_INCLUSIVE = false;
-bool SHOW_COMMAND_HINTS = false;
+bool SHOW_COMMAND_HINTS = true;
+int WHICH_KEY_DELAY_MS = 150;
 bool RESTORE_ALL_WINDOWS_ON_STARTUP = false;
 bool DISABLE_CURSOR_BLINKING = false;
 bool FREE_TOUCHPAD_MOVEMENT = false;
@@ -1194,6 +1195,7 @@ ConfigManager::ConfigManager(const Path& default_path, const Path& auto_path, co
     add_int(L"keyboard_select_font_size", &KEYBOARD_SELECT_FONT_SIZE, IntExtras{1, 100});
     add_int(L"documentation_font_size", &DOCUMENTATION_FONT_SIZE, IntExtras{1, 100});
     add_int(L"status_bar_font_size", &STATUS_BAR_FONT_SIZE, IntExtras{1, 100});
+    add_int(L"which_key_delay_ms", &WHICH_KEY_DELAY_MS, IntExtras{0, 5000});
     add_int(L"text_summary_context_size", &TEXT_SUMMARY_CONTEXT_SIZE, IntExtras{1, 100});
     add_int(L"max_created_toc_size", &MAX_CREATED_TABLE_OF_CONTENTS_SIZE, IntExtras{1, 100000});
     add_int(L"prerendered_page_count", &PRERENDERED_PAGE_COUNT, IntExtras{0, 10});

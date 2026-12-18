@@ -57,10 +57,12 @@ extern "C" {
 class MainWidget;
 class QLabel;
 class QComboBox;
+class QGridLayout;
 class QLineEdit;
 class QListView;
 class QPushButton;
 class QStandardItemModel;
+struct WhichKeyEntry;
 extern std::wstring UI_FONT_FACE_NAME;
 extern int FONT_SIZE;
 const int max_select_size = 100;
@@ -1064,6 +1066,36 @@ private:
 
     std::optional<QModelIndex> current_selected_source_index() const;
     void update_editor_from_selection();
+};
+
+class WhichKeyWidget : public QWidget {
+    Q_OBJECT
+public:
+    explicit WhichKeyWidget(QWidget* parent = nullptr);
+    void set_entries(const QString& prefix_label,
+                     const QString& right_hint,
+                     const std::vector<WhichKeyEntry>& entries,
+                     int available_width,
+                     int available_height);
+    void apply_theme_stylesheet();
+
+protected:
+    void paintEvent(QPaintEvent* event) override;
+
+private:
+    QWidget* header_bar = nullptr;
+    QLabel* header_left = nullptr;
+    QLabel* header_right = nullptr;
+    QWidget* grid_container = nullptr;
+    QGridLayout* grid_layout = nullptr;
+    QLabel* overflow_label = nullptr;
+    std::vector<WhichKeyEntry> last_entries;
+    QString last_prefix;
+    QString last_right_hint;
+    int last_width = -1;
+    int last_height = -1;
+
+    void clear_grid();
 };
 
 //QWidget* color3_configurator_ui(MainWidget* main_widget, void* location);

@@ -6591,6 +6591,17 @@ public:
     }
 };
 
+class ToggleCommandHintsCommand : public Command {
+public:
+    static inline const std::string cname = "toggle_command_hints";
+    static inline const std::string hname = "Toggle which-key command hints popup";
+    ToggleCommandHintsCommand(MainWidget* w) : Command(cname, w) {};
+
+    void perform() override {
+        widget->toggle_command_hints();
+    }
+};
+
 class WriteAnnotationsFileCommand : public Command {
 public:
     static inline const std::string cname = "write_annotations_file";
@@ -7793,6 +7804,7 @@ CommandManager::CommandManager(ConfigManager* config_manager) {
     register_command<SwapSplitPanesCommand>();
     register_command<ToggleThumbnailGridCommand>();
     register_command<ToggleAnnotationDrawerCommand>();
+    register_command<ToggleCommandHintsCommand>();
     register_command<WriteAnnotationsFileCommand>();
     register_command<LoadAnnotationsFileCommand>();
     register_command<LoadAnnotationsFileSyncDeletedCommand>();
@@ -8382,6 +8394,14 @@ void InputHandler::reload_config_files(const Path& default_config_path, const st
 
     root = parse_key_config_files(command_manager, default_config_path, user_config_paths);
     current_node = root;
+    current_prefix_sequence.clear();
+    number_stack.clear();
+}
+
+void InputHandler::reset_prefix() {
+    current_node = root;
+    current_prefix_sequence.clear();
+    number_stack.clear();
 }
 
 InputHandler::~InputHandler() {
@@ -8476,6 +8496,7 @@ std::unique_ptr<Command> InputHandler::handle_key(MainWidget* w, QKeyEvent* key_
         if (child->matches(key, shift_pressed, control_pressed, command_pressed, alt_pressed)) {
             if (child->is_final == true) {
                 current_node = root;
+                current_prefix_sequence.clear();
                 //cout << child->name << endl;
                 *num_repeats = 0;
                 if (number_stack.size() > 0) {
@@ -8494,6 +8515,7 @@ std::unique_ptr<Command> InputHandler::handle_key(MainWidget* w, QKeyEvent* key_
                 //return res;
             }
             else {
+                current_prefix_sequence.push_back(child);
                 current_node = child;
                 return nullptr;
             }
@@ -8514,6 +8536,7 @@ std::unique_ptr<Command> InputHandler::handle_key(MainWidget* w, QKeyEvent* key_
     }
     LOG(std::wcerr << L"Warning: invalid command (key:" << key_str << L"); resetting to root" << std::endl);
     number_stack.clear();
+    current_prefix_sequence.clear();
     current_node = root;
     return nullptr;
 }
@@ -8608,6 +8631,117 @@ std::unordered_map<std::string, std::vector<std::string>> InputHandler::get_comm
     std::vector<InputParseTreeNode*> prefix;
     get_commands_with_current_prefix_helper(current_node, prefix, res);
     return res;
+}
+
+static int count_which_key_leaves(const InputParseTreeNode* node) {
+    if (!node) return 0;
+    if (node->is_final) return 1;
+    int total = 0;
+    for (const InputParseTreeNode* ch : node->children) {
+        total += count_which_key_leaves(ch);
+    }
+    return total;
+}
+
+static void collect_preview_command_names(const InputParseTreeNode* node, std::vector<std::string>& out, int max_count) {
+    if (!node || static_cast<int>(out.size()) >= max_count) return;
+    if (node->is_final) {
+        if (!node->name_.empty()) {
+            out.push_back(node->name_[0]);
+        }
+        return;
+    }
+    for (const InputParseTreeNode* ch : node->children) {
+        collect_preview_command_names(ch, out, max_count);
+        if (static_cast<int>(out.size()) >= max_count) break;
+    }
+}
+
+std::string InputHandler::get_current_prefix_string() const {
+    return get_key_string_from_tree_node_sequence(current_prefix_sequence);
+}
+
+std::vector<WhichKeyEntry> InputHandler::get_which_key_entries() const {
+    std::vector<WhichKeyEntry> entries;
+    if (!current_node) return entries;
+
+    entries.reserve(current_node->children.size());
+    for (InputParseTreeNode* child : current_node->children) {
+        if (!child) continue;
+        WhichKeyEntry e;
+        e.key = get_key_string_from_tree_node_sequence({child});
+        if (e.key.empty()) continue;
+
+        if (child->is_final) {
+            e.is_group = false;
+            e.group_count = 1;
+            for (size_t idx = 0; idx < child->name_.size(); ++idx) {
+                if (idx > 0) e.command_name += ";";
+                e.command_name += child->name_[idx];
+            }
+            if (command_manager && !child->name_.empty()) {
+                auto it = command_manager->command_human_readable_names.find(e.command_name);
+                if (it != command_manager->command_human_readable_names.end() && !it->second.empty()) {
+                    e.description = it->second;
+                }
+                else if (child->name_.size() > 1) {
+                    auto it0 = command_manager->command_human_readable_names.find(child->name_[0]);
+                    if (it0 != command_manager->command_human_readable_names.end() && !it0->second.empty()) {
+                        e.description = it0->second;
+                    }
+                }
+            }
+            if (e.description.empty()) {
+                e.description = e.command_name;
+                std::replace(e.description.begin(), e.description.end(), '_', ' ');
+            }
+        }
+        else {
+            e.is_group = true;
+            e.group_count = count_which_key_leaves(child);
+            std::vector<std::string> preview;
+            collect_preview_command_names(child, preview, 2);
+            std::string desc = "+prefix (" + std::to_string(e.group_count);
+            if (!preview.empty()) {
+                desc += ": ";
+                for (size_t p = 0; p < preview.size(); ++p) {
+                    if (p > 0) desc += ", ";
+                    desc += preview[p];
+                }
+                if (e.group_count > static_cast<int>(preview.size())) {
+                    desc += ", ...";
+                }
+            }
+            desc += ")";
+            e.description = desc;
+            e.command_name = "+prefix";
+        }
+        entries.push_back(std::move(e));
+    }
+
+    auto key_sort_tier = [](const std::string& k) -> int {
+        if (k.size() == 1) {
+            unsigned char c = static_cast<unsigned char>(k[0]);
+            if (c >= 'a' && c <= 'z') return 0;
+            if (c >= 'A' && c <= 'Z') return 1;
+            return 2;
+        }
+        return 3;
+    };
+
+    std::sort(entries.begin(), entries.end(), [&](const WhichKeyEntry& a, const WhichKeyEntry& b) {
+        int ta = key_sort_tier(a.key);
+        int tb = key_sort_tier(b.key);
+        if (ta != tb) return ta < tb;
+        if (a.key.size() == 1 && b.key.size() == 1) {
+            unsigned char la = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(a.key[0])));
+            unsigned char lb = static_cast<unsigned char>(std::tolower(static_cast<unsigned char>(b.key[0])));
+            if (la != lb) return la < lb;
+        }
+        return a.key < b.key;
+    });
+
+    return entries;
 }
 
 bool InputHandler::is_on_final_or_root_node() const {

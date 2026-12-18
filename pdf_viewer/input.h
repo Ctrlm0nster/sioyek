@@ -179,10 +179,19 @@ struct InputParseTreeNode {
 
 
 
+struct WhichKeyEntry {
+    std::string key;
+    std::string command_name;
+    std::string description;
+    bool is_group = false;
+    int group_count = 0;
+};
+
 class InputHandler {
 private:
     InputParseTreeNode* root = nullptr;
     InputParseTreeNode* current_node = nullptr;
+    std::vector<InputParseTreeNode*> current_prefix_sequence;
     CommandManager* command_manager;
     std::string number_stack;
     std::vector<Path> user_key_paths;
@@ -209,6 +218,9 @@ public:
     std::vector<Path> get_all_user_keys_paths();
     std::unordered_map<std::string, std::vector<std::string>> get_command_key_mappings() const;
     std::unordered_map<std::string, std::vector<std::string>> get_commands_with_current_prefix() const;
+    std::string get_current_prefix_string() const;
+    std::vector<WhichKeyEntry> get_which_key_entries() const;
+    void reset_prefix();
     bool is_on_final_or_root_node() const;
 
 };

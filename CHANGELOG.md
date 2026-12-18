@@ -7,6 +7,11 @@ Upstream: https://github.com/ahrm/sioyek (ahrm and contributors)
 
 Current development packaging revision: 6. No release tag or public assets yet.
 
+- Add interactive bottom multi-column which-key prefix overlay
+  (`WhichKeyWidget`, `toggle_command_hints`, `which_key_delay_ms`, enabled by
+  default via `show_command_hints 1`) showing immediate next-key bindings,
+  nested `+prefix` subgroups, human-readable command descriptions, and symbol
+  prompts.
 - Add per-document persisted visual overrides (database schema v3 storing
   color mode, two-page mode, and rotation in `opened_books` without losing
   columns across periodic state updates) plus `clear_document_visual_overrides`.

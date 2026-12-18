@@ -1304,7 +1304,8 @@ static void test_new_features_m1_m6() {
             "toggle_split_sync",
             "swap_split_panes",
             "toggle_thumbnail_grid",
-            "toggle_annotation_drawer"
+            "toggle_annotation_drawer",
+            "toggle_command_hints"
         };
         for (const char* cname : expected_cmds) {
             CHECK(cmds.get_command_with_name(nullptr, cname) != nullptr,
@@ -1329,6 +1330,45 @@ static void test_new_features_m1_m6() {
             CHECK(default_map.find("toggle_annotation_drawer") != default_map.end(), "keys.config must bind toggle_annotation_drawer");
             CHECK(default_map.find("copy_markdown_notes") != default_map.end(), "keys.config must bind copy_markdown_notes");
             CHECK(default_map.find("copy_bibtex") != default_map.end(), "keys.config must bind copy_bibtex");
+
+            // Verify which-key prefix tree entries on 'w' and 'g' prefixes.
+            int num_rep = 0;
+            QKeyEvent w_press(QEvent::KeyPress, Qt::Key_W, Qt::NoModifier, "w");
+            auto cmd_w1 = default_ih.handle_key(nullptr, &w_press, false, false, false, false, &num_rep);
+            CHECK(cmd_w1 == nullptr && !default_ih.is_on_final_or_root_node(),
+                  "Pressing 'w' prefix should stay in intermediate node");
+            CHECK(default_ih.get_current_prefix_string() == "w",
+                  "Current prefix string after pressing 'w' must be 'w'");
+            auto w_entries = default_ih.get_which_key_entries();
+            CHECK(w_entries.size() == 6, "w prefix should list all 6 split commands");
+            bool found_w_switch = false;
+            for (const auto& we : w_entries) {
+                if (we.key == "w" && we.command_name == "switch_split_pane" && !we.description.empty() && !we.is_group) {
+                    found_w_switch = true;
+                }
+            }
+            CHECK(found_w_switch, "Which-key entries under 'w' must include 'w' -> switch_split_pane with description");
+
+            QKeyEvent w_press2(QEvent::KeyPress, Qt::Key_W, Qt::NoModifier, "w");
+            auto cmd_w2 = default_ih.handle_key(nullptr, &w_press2, false, false, false, false, &num_rep);
+            CHECK(cmd_w2 != nullptr && cmd_w2->get_name() == "switch_split_pane",
+                  "Pressing 'ww' must dispatch switch_split_pane");
+            CHECK(default_ih.is_on_final_or_root_node() && default_ih.get_current_prefix_string().empty(),
+                  "Completing 'ww' must reset prefix sequence");
+
+            QKeyEvent g_press(QEvent::KeyPress, Qt::Key_G, Qt::NoModifier, "g");
+            (void)default_ih.handle_key(nullptr, &g_press, false, false, false, false, &num_rep);
+            auto g_entries = default_ih.get_which_key_entries();
+            bool found_gn_group = false;
+            for (const auto& ge : g_entries) {
+                if (ge.key == "n" && ge.is_group && ge.group_count >= 1) {
+                    found_gn_group = true;
+                }
+            }
+            CHECK(found_gn_group, "Which-key entries under 'g' must show 'n' as nested +prefix group");
+            default_ih.reset_prefix();
+            CHECK(default_ih.is_on_final_or_root_node() && default_ih.get_current_prefix_string().empty(),
+                  "reset_prefix must return InputHandler to root");
         }
     }
 

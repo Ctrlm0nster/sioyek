@@ -164,6 +164,12 @@ should_launch_new_window    1
 
 # Automatically launch portal helper window on secondary monitor if detected
 should_use_multiple_monitors 0
+
+# Show a which-key multi-column hint overlay on multi-key prefixes (default: 1)
+show_command_hints          1
+
+# Delay in ms before showing the which-key overlay (0 for immediate, default: 150)
+which_key_delay_ms          150
 ```
 
 ### External Search Providers

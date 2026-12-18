@@ -211,6 +211,7 @@ extern bool ALLOW_MAIN_VIEW_SCROLL_WHILE_IN_OVERVIEW;
 extern bool SAME_WIDTH;
 extern bool KEYBOARD_SELECT_INCLUSIVE;
 extern bool SHOW_COMMAND_HINTS;
+extern int WHICH_KEY_DELAY_MS;
 extern bool RESTORE_ALL_WINDOWS_ON_STARTUP;
 
 extern bool FREE_TOUCHPAD_MOVEMENT;
@@ -504,7 +505,9 @@ void MainWidget::resizeEvent(QResizeEvent* resize_event) {
         }
     }
 
-    update_command_hints_position();
+    if (which_key_widget && which_key_widget->isVisible()) {
+        show_which_key_popup_now();
+    }
 
     if ((main_document_view->get_document() != nullptr) && (main_document_view->get_zoom_level() == 0)) {
         main_document_view->fit_to_page_width();
@@ -968,20 +971,20 @@ MainWidget::MainWidget(fz_context* mupdf_context,
 
     text_command_line_edit_label = new QLabel(this);
     text_command_line_edit = new MyLineEdit(this);
-    command_hints_label = new QLabel(this);
+    which_key_widget = new WhichKeyWidget(this);
+    which_key_timer = new QTimer(this);
+    which_key_timer->setSingleShot(true);
+    connect(which_key_timer, &QTimer::timeout, this, [this]() {
+        show_which_key_popup_now();
+    });
 
     text_command_line_edit_label->setFont(label_font);
     text_command_line_edit->setFont(label_font);
-    command_hints_label->setFont(label_font);
 
     text_command_line_edit_label->setStyleSheet(get_status_stylesheet());
     text_command_line_edit->setStyleSheet(get_status_stylesheet());
-    command_hints_label->setStyleSheet(get_status_stylesheet());
-    command_hints_label->setWordWrap(true);
-    command_hints_label->setAlignment(Qt::AlignRight | Qt::AlignVCenter);
-    command_hints_label->setMargin(8);
-    command_hints_label->setAttribute(Qt::WA_TransparentForMouseEvents);
-    command_hints_label->hide();
+    which_key_widget->apply_theme_stylesheet();
+    which_key_widget->hide();
 
     text_command_line_edit_container_layout->addWidget(text_command_line_edit_label);
     text_command_line_edit_container_layout->addWidget(text_command_line_edit);
@@ -1718,6 +1721,9 @@ void MainWidget::handle_escape() {
 
     smooth_y_move_amount = {};
     hide_command_hints();
+    if (input_handler) {
+        input_handler->reset_prefix();
+    }
     clear_selection_indicators();
     typing_location = {};
     if (pending_command_instance) {
@@ -1996,14 +2002,20 @@ void MainWidget::on_config_file_changed(ConfigManager* new_config) {
 
     text_command_line_edit_label->setStyleSheet(get_status_stylesheet());
     text_command_line_edit->setStyleSheet(get_status_stylesheet());
-    command_hints_label->setFont(QFont(get_status_font_face_name()));
-    command_hints_label->setStyleSheet(get_status_stylesheet());
+    if (which_key_widget) {
+        which_key_widget->apply_theme_stylesheet();
+        if (which_key_widget->isVisible()) {
+            show_which_key_popup_now();
+        }
+    }
     //status_label->setStyleSheet(get_status_stylesheet());
 
     int status_bar_height = get_status_bar_height();
     status_label->move(0, main_window_height - status_bar_height);
     status_label->resize(size().width(), status_bar_height);
-    update_command_hints_position();
+    if (which_key_widget && which_key_widget->isVisible()) {
+        show_which_key_popup_now();
+    }
     if (annotation_drawer) {
         annotation_drawer->apply_theme_stylesheet();
     }
@@ -2485,11 +2497,10 @@ void MainWidget::key_event(bool released, QKeyEvent* kevent, bool is_auto_repeat
             kevent->modifiers() & Qt::AltModifier,
             &num_repeats);
         
-        if (SHOW_COMMAND_HINTS && !input_handler->is_on_final_or_root_node()){
-            auto commands_with_current_prefix = input_handler->get_commands_with_current_prefix();
-            show_command_hints(commands_with_current_prefix);
+        if (SHOW_COMMAND_HINTS && input_handler && !input_handler->is_on_final_or_root_node()){
+            schedule_which_key_popup();
         }
-        else {
+        else if (!is_waiting_for_symbol()) {
             hide_command_hints();
         }
 
@@ -2499,6 +2510,9 @@ void MainWidget::key_event(bool released, QKeyEvent* kevent, bool is_auto_repeat
             }
             else {
                 handle_command_types(std::move(commands), num_repeats);
+                if (SHOW_COMMAND_HINTS && is_waiting_for_symbol()) {
+                    schedule_which_key_popup();
+                }
                 validate_render();
             }
         }
@@ -2510,76 +2524,131 @@ void MainWidget::key_event(bool released, QKeyEvent* kevent, bool is_auto_repeat
 }
 
 void MainWidget::hide_command_hints() {
-    if (!command_hints_label) {
+    if (which_key_timer && which_key_timer->isActive()) {
+        which_key_timer->stop();
+    }
+    if (!which_key_widget) {
         return;
     }
-
-    command_hints_label->clear();
-    command_hints_label->hide();
+    which_key_widget->hide();
 }
 
 void MainWidget::update_command_hints_position() {
-    if (!command_hints_label || !command_hints_label->isVisible()) {
+    if (!which_key_widget || !which_key_widget->isVisible()) {
         return;
     }
 
     const int outer_margin = 12;
-    int available_width = std::max(main_window_width - (outer_margin * 2), 120);
-    command_hints_label->setMaximumWidth(std::min(available_width, available_width));
-    command_hints_label->adjustSize();
-
     int bottom_offset = outer_margin;
     if (status_label && status_label->isVisible()) {
         bottom_offset += status_label->height();
     }
 
-    int label_x = std::max(outer_margin, main_window_width - command_hints_label->width() - outer_margin);
-    int label_y = std::max(outer_margin, main_window_height - command_hints_label->height() - bottom_offset);
-    command_hints_label->move(label_x, label_y);
-    command_hints_label->raise();
+    int label_x = outer_margin;
+    int label_y = std::max(outer_margin, main_window_height - which_key_widget->height() - bottom_offset);
+    which_key_widget->move(label_x, label_y);
+    which_key_widget->raise();
 }
 
-void MainWidget::show_command_hints(std::unordered_map<std::string, std::vector<std::string>>& hints){
-    // when there are multiple commands with the current command prefix, we show the possible continuations
-    if (hints.empty()) {
+void MainWidget::schedule_which_key_popup() {
+    if (!SHOW_COMMAND_HINTS || !which_key_widget) {
+        hide_command_hints();
+        return;
+    }
+    if (which_key_widget->isVisible() || WHICH_KEY_DELAY_MS <= 0) {
+        if (which_key_timer && which_key_timer->isActive()) {
+            which_key_timer->stop();
+        }
+        show_which_key_popup_now();
+        return;
+    }
+    if (which_key_timer) {
+        which_key_timer->start(WHICH_KEY_DELAY_MS);
+    }
+}
+
+void MainWidget::show_which_key_popup_now() {
+    if (!SHOW_COMMAND_HINTS || !which_key_widget) {
+        hide_command_hints();
+        return;
+    }
+    if ((text_command_line_edit_container && text_command_line_edit_container->isVisible()) ||
+        is_menu_focused() ||
+        (render_widget && render_widget->is_thumbnail_grid_active())) {
         hide_command_hints();
         return;
     }
 
-    std::vector<std::pair<QString, QStringList>> sorted_hints;
-    sorted_hints.reserve(hints.size());
+    const int outer_margin = 12;
+    int bottom_offset = outer_margin + ((status_label && status_label->isVisible()) ? status_label->height() : 0);
+    int avail_w = std::max(300, main_window_width - outer_margin * 2);
+    int avail_h = std::clamp((main_window_height - bottom_offset - outer_margin) * 45 / 100, 140, 420);
 
-    for (const auto& [command_name, continuations] : hints) {
-        QStringList unique_continuations;
-        std::vector<std::string> sorted_continuations = continuations;
-        std::sort(sorted_continuations.begin(), sorted_continuations.end());
-        sorted_continuations.erase(std::unique(sorted_continuations.begin(), sorted_continuations.end()), sorted_continuations.end());
-
-        for (const std::string& continuation : sorted_continuations) {
-            unique_continuations.push_back(QString::fromStdString(continuation));
+    if (input_handler && !input_handler->is_on_final_or_root_node()) {
+        std::vector<WhichKeyEntry> entries = input_handler->get_which_key_entries();
+        if (entries.empty()) {
+            hide_command_hints();
+            return;
         }
+        QString prefix = QString::fromStdString(input_handler->get_current_prefix_string());
+        QString left_hdr = QString("Prefix: %1-").arg(prefix);
+        QString right_hdr = QString("%1 %2  |  Esc: cancel")
+            .arg(entries.size())
+            .arg(entries.size() == 1 ? "option" : "options");
 
-        sorted_hints.push_back({ QString::fromStdString(command_name), unique_continuations });
+        which_key_widget->set_entries(left_hdr, right_hdr, entries, avail_w, avail_h);
+        which_key_widget->show();
+        update_command_hints_position();
+        return;
     }
 
-    std::sort(sorted_hints.begin(), sorted_hints.end(), [](const auto& lhs, const auto& rhs) {
-        return lhs.first < rhs.first;
-    });
+    if (is_waiting_for_symbol() && pending_command_instance) {
+        std::vector<WhichKeyEntry> sym_entries;
+        std::string cmd_name = pending_command_instance->get_name();
+        std::string desc = pending_command_instance->get_human_readable_name();
+        std::vector<char> specials = pending_command_instance->special_symbols();
 
-    QStringList lines;
-    for (const auto& [command_name, continuations] : sorted_hints) {
-        if (continuations.empty()) {
-            lines.push_back(command_name);
+        WhichKeyEntry alpha;
+        alpha.key = "a-z";
+        alpha.description = desc.empty() ? cmd_name : desc;
+        sym_entries.push_back(std::move(alpha));
+
+        if (!specials.empty()) {
+            for (char s : specials) {
+                WhichKeyEntry se;
+                se.key = std::string(1, s);
+                se.description = "Special symbol";
+                sym_entries.push_back(std::move(se));
+            }
         }
-        else {
-            lines.push_back(QString("%1: %2").arg(command_name, continuations.join(", ")));
+        else if (cmd_name == "set_mark" || cmd_name == "goto_mark") {
+            WhichKeyEntry upper;
+            upper.key = "A-Z";
+            upper.description = "Global cross-document mark";
+            sym_entries.push_back(std::move(upper));
         }
+
+        QString left_hdr = QString("Symbol: %1").arg(QString::fromStdString(cmd_name));
+        QString right_hdr = "Enter symbol  |  Esc: cancel";
+        which_key_widget->set_entries(left_hdr, right_hdr, sym_entries, avail_w, avail_h);
+        which_key_widget->show();
+        update_command_hints_position();
+        return;
     }
 
-    command_hints_label->setText(lines.join("\n"));
-    command_hints_label->show();
-    update_command_hints_position();
+    hide_command_hints();
+}
 
+void MainWidget::toggle_command_hints() {
+    SHOW_COMMAND_HINTS = !SHOW_COMMAND_HINTS;
+    if (!SHOW_COMMAND_HINTS) {
+        hide_command_hints();
+        set_status_message(L"Which-key hints disabled");
+    }
+    else {
+        set_status_message(L"Which-key hints enabled");
+    }
+    invalidate_ui();
 }
 
 
