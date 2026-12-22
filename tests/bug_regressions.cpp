@@ -1432,6 +1432,11 @@ static void test_new_features_m1_m6() {
         s2.pending_keys = "g";
         s2.pending_input = true;
         CHECK(!(s1 == s2), "StatusBarSnapshot equality must detect pending prefix key transitions");
+
+        CHECK(StatusBarAction::Mode != StatusBarAction::PageNumber
+              && StatusBarAction::Highlights != StatusBarAction::Bookmarks
+              && StatusBarAction::SplitPane != StatusBarAction::History,
+              "Clickable StatusBarAction enum variants must remain distinct");
     }
 }
 

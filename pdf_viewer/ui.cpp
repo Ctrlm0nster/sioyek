@@ -7,6 +7,7 @@
 
 #include <QItemSelectionModel>
 #include <QLabel>
+#include <QMouseEvent>
 #include <QTapGesture>
 #include <main_widget.h>
 
@@ -2388,7 +2389,44 @@ void WhichKeyWidget::set_entries(const QString& prefix_label,
 StatusBarWidget::StatusBarWidget(QWidget* parent)
     : QWidget(parent) {
     setAttribute(Qt::WA_StyledBackground, false);
+    setMouseTracking(true);
     apply_theme_stylesheet();
+}
+
+StatusBarAction StatusBarWidget::hit_test(QPoint pos) const {
+    for (auto it = hit_regions.rbegin(); it != hit_regions.rend(); ++it) {
+        if (it->rect.contains(pos)) {
+            return it->action;
+        }
+    }
+    return StatusBarAction::None;
+}
+
+void StatusBarWidget::mousePressEvent(QMouseEvent* event) {
+    if (!custom_mode && event) {
+        StatusBarAction act = hit_test(event->pos());
+        if (act != StatusBarAction::None) {
+            emit segment_clicked(act, event->button());
+            event->accept();
+            return;
+        }
+    }
+    QWidget::mousePressEvent(event);
+}
+
+void StatusBarWidget::mouseMoveEvent(QMouseEvent* event) {
+    if (!custom_mode && event && hit_test(event->pos()) != StatusBarAction::None) {
+        setCursor(Qt::PointingHandCursor);
+    }
+    else {
+        setCursor(Qt::ArrowCursor);
+    }
+    QWidget::mouseMoveEvent(event);
+}
+
+void StatusBarWidget::leaveEvent(QEvent* event) {
+    setCursor(Qt::ArrowCursor);
+    QWidget::leaveEvent(event);
 }
 
 void StatusBarWidget::apply_theme_stylesheet() {
@@ -2450,6 +2488,7 @@ void StatusBarWidget::paintEvent(QPaintEvent* event) {
     const QColor c_mode_fg = QColor("#15161e");
 
     p.fillRect(rect(), c_bg);
+    hit_regions.clear();
 
     if (custom_mode) {
         p.setPen(c_fg);
@@ -2587,6 +2626,11 @@ void StatusBarWidget::paintEvent(QPaintEvent* event) {
     p.setPen(c_fg);
     p.drawText(QRect(left_of_y + slant, 0, y_body_w - slant, h), Qt::AlignCenter, sec_y_text);
 
+    if (s.has_document) {
+        hit_regions.push_back({QRect(left_of_y, 0, y_body_w + slant, h), StatusBarAction::ZoomAndProgress});
+        hit_regions.push_back({QRect(left_of_z, 0, w - left_of_z, h), StatusBarAction::PageNumber});
+    }
+
     // --- Section A (far left: Mode badge) ---
     const int a_body_w = bfm.horizontalAdvance(mode_text) + 18;
     // Compute Section B (filename / branch-style pill) width first to paint B under A cleanly
@@ -2607,6 +2651,11 @@ void StatusBarWidget::paintEvent(QPaintEvent* event) {
     p.setPen(c_fg);
     p.drawText(QRect(a_body_w + slant + 4, 0, b_body_w - 4, h), Qt::AlignCenter, b_text);
 
+    hit_regions.push_back({QRect(0, 0, a_body_w + slant, h), StatusBarAction::Mode});
+    if (s.has_document) {
+        hit_regions.push_back({QRect(a_body_w + slant, 0, x_after_b - (a_body_w + slant), h), StatusBarAction::Document});
+    }
+
     // --- Right Section X (live showcmd prefix/count + active pane + history + view flags) ---
     int x_w = 0;
     int x_right_cursor = left_of_y - 8;
@@ -2621,43 +2670,64 @@ void StatusBarWidget::paintEvent(QPaintEvent* event) {
         x_right_cursor -= (kw + 6);
     }
 
-    QStringList x_parts;
-    if (s.split_active && s.split_pane_num > 0) x_parts << QString("P%1").arg(s.split_pane_num);
-    if (s.history_total > 1) x_parts << QString("@%1/%2").arg(s.history_pos).arg(s.history_total);
-    if (!s.color_mode_tag.isEmpty()) x_parts << s.color_mode_tag;
-    if (s.column_mode) x_parts << QString("COL %1").arg(s.column_index + 1);
-    if (s.two_page_mode) x_parts << "2P";
-    if (s.smooth_scroll) x_parts << "smooth";
-    if (!s.brush_tag.isEmpty()) x_parts << s.brush_tag;
-    if (s.synctex_mode) x_parts << "synctex";
-    if (s.horizontal_scroll_locked) x_parts << "lock";
-    if (s.has_close_portal) x_parts << "portal";
+    struct SectionXItem { QString text; StatusBarAction action; };
+    std::vector<SectionXItem> x_items;
+    if (s.split_active && s.split_pane_num > 0) x_items.push_back({QString("P%1").arg(s.split_pane_num), StatusBarAction::SplitPane});
+    if (s.history_total > 1) x_items.push_back({QString("@%1/%2").arg(s.history_pos).arg(s.history_total), StatusBarAction::History});
+    if (!s.color_mode_tag.isEmpty()) x_items.push_back({s.color_mode_tag, StatusBarAction::ColorMode});
+    if (s.column_mode) x_items.push_back({QString("COL %1").arg(s.column_index + 1), StatusBarAction::ColumnMode});
+    if (s.two_page_mode) x_items.push_back({"2P", StatusBarAction::TwoPage});
+    if (s.smooth_scroll) x_items.push_back({"smooth", StatusBarAction::SmoothScroll});
+    if (!s.brush_tag.isEmpty()) x_items.push_back({s.brush_tag, StatusBarAction::None});
+    if (s.synctex_mode) x_items.push_back({"synctex", StatusBarAction::SyncTeX});
+    if (s.horizontal_scroll_locked) x_items.push_back({"lock", StatusBarAction::LockScroll});
+    if (s.has_close_portal) x_items.push_back({"portal", StatusBarAction::Portals});
 
-    QString x_text = x_parts.join(" \u2502 ");
-    if (!x_text.isEmpty() && (x_right_cursor - x_after_b) > 120) {
-        int avail_x = (x_right_cursor - x_after_b) / 2;
-        int need_x = std::min(avail_x, fm.horizontalAdvance(x_text) + 8);
-        QString elided_x = fm.elidedText(x_text, Qt::ElideLeft, need_x);
-        p.setPen(c_muted);
-        p.drawText(QRect(x_right_cursor - need_x, 0, need_x, h), Qt::AlignRight | Qt::AlignVCenter, elided_x);
-        x_w += need_x + 8;
+    if (!x_items.empty() && (x_right_cursor - x_after_b) > 120) {
+        const int sep_w = fm.horizontalAdvance(" \u2502 ");
+        const int min_x_left = x_after_b + (x_right_cursor - x_after_b) / 2;
+        int cursor = x_right_cursor;
+        bool first_drawn = true;
+        for (auto it = x_items.rbegin(); it != x_items.rend(); ++it) {
+            int iw = fm.horizontalAdvance(it->text);
+            int need = iw + (first_drawn ? 0 : sep_w);
+            if (cursor - need < min_x_left) {
+                break;
+            }
+            if (!first_drawn) {
+                cursor -= sep_w;
+                p.setPen(c_muted);
+                p.drawText(QRect(cursor, 0, sep_w, h), Qt::AlignCenter, "\u2502");
+            }
+            QRect item_rect(cursor - iw, 0, iw, h);
+            p.setPen(c_muted);
+            p.drawText(item_rect, Qt::AlignRight | Qt::AlignVCenter, it->text);
+            if (it->action != StatusBarAction::None) {
+                hit_regions.push_back({item_rect.adjusted(-3, 0, 3, 0), it->action});
+            }
+            cursor -= iw;
+            first_drawn = false;
+        }
+        x_w += (x_right_cursor - cursor) + 8;
     }
 
     // --- Center Section C (Neovim-style annotation diagnostics + chapter / search / messages) ---
     int c_start = x_after_b + 10;
     if (s.has_document && (left_of_y - x_w - c_start) > 160) {
-        struct DiagItem { QString label; QColor color; };
+        struct DiagItem { QString label; QColor color; StatusBarAction action; };
         std::vector<DiagItem> diags;
-        if (s.num_highlights > 0) diags.push_back({QString("H:%1").arg(s.num_highlights), QColor("#9ece6a")});
-        if (s.num_bookmarks > 0) diags.push_back({QString("B:%1").arg(s.num_bookmarks), QColor("#7aa2f7")});
-        if (s.num_portals > 0) diags.push_back({QString("P:%1").arg(s.num_portals), QColor("#bb9af7")});
+        if (s.num_highlights > 0) diags.push_back({QString("H:%1").arg(s.num_highlights), QColor("#9ece6a"), StatusBarAction::Highlights});
+        if (s.num_bookmarks > 0) diags.push_back({QString("B:%1").arg(s.num_bookmarks), QColor("#7aa2f7"), StatusBarAction::Bookmarks});
+        if (s.num_portals > 0) diags.push_back({QString("P:%1").arg(s.num_portals), QColor("#bb9af7"), StatusBarAction::Portals});
 
         if (!diags.empty()) {
             for (const auto& d_item : diags) {
                 int dw = fm.horizontalAdvance(d_item.label);
                 if (c_start + dw + 24 >= left_of_y - x_w) break;
+                QRect diag_rect(c_start, 0, dw, h);
                 p.setPen(dark_bg ? d_item.color : d_item.color.darker(140));
-                p.drawText(QRect(c_start, 0, dw, h), Qt::AlignLeft | Qt::AlignVCenter, d_item.label);
+                p.drawText(diag_rect, Qt::AlignLeft | Qt::AlignVCenter, d_item.label);
+                hit_regions.push_back({diag_rect.adjusted(-3, 0, 3, 0), d_item.action});
                 c_start += dw + 8;
             }
             p.setPen(c_muted);

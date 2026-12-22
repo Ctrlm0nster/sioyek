@@ -941,6 +941,74 @@ MainWidget::MainWidget(fz_context* mupdf_context,
 
     status_bar_widget = new StatusBarWidget(this);
     status_label = status_bar_widget;
+    connect(status_bar_widget, &StatusBarWidget::segment_clicked, this, [this](StatusBarAction action, Qt::MouseButton button) {
+        switch (action) {
+            case StatusBarAction::Mode: {
+                const StatusBarSnapshot s = build_status_bar_snapshot();
+                if (s.typing_mode || s.is_searching || s.visual_mode || s.rect_select_mode || s.point_select_mode
+                    || s.grid_mode || s.hint_mode || s.is_linking || s.is_editing_link || !s.brush_tag.isEmpty() || s.pending_input) {
+                    handle_escape();
+                }
+                else {
+                    execute_command(L"command");
+                }
+                break;
+            }
+            case StatusBarAction::Document:
+                if (button == Qt::RightButton) handle_open_prev_doc();
+                else handle_goto_toc();
+                break;
+            case StatusBarAction::Highlights:
+                if (button == Qt::RightButton) toggle_annotation_drawer();
+                else handle_goto_highlight();
+                break;
+            case StatusBarAction::Bookmarks:
+                if (button == Qt::RightButton) toggle_annotation_drawer();
+                else handle_goto_bookmark();
+                break;
+            case StatusBarAction::Portals:
+                handle_goto_portal_list();
+                break;
+            case StatusBarAction::SplitPane:
+                if (button == Qt::RightButton) toggle_split_sync();
+                else switch_split_pane();
+                break;
+            case StatusBarAction::History:
+                if (button == Qt::RightButton) next_state();
+                else prev_state();
+                break;
+            case StatusBarAction::ColorMode:
+                if (button == Qt::RightButton) toggle_custom_color_mode();
+                else if (render_widget && render_widget->get_current_color_mode() == PdfViewWidget::ColorPalette::Custom) toggle_custom_color_mode();
+                else toggle_dark_mode();
+                break;
+            case StatusBarAction::ColumnMode:
+                toggle_column_reading_mode();
+                break;
+            case StatusBarAction::TwoPage:
+                handle_toggle_two_page_mode();
+                break;
+            case StatusBarAction::SmoothScroll:
+                handle_toggle_smooth_scroll_mode();
+                break;
+            case StatusBarAction::SyncTeX:
+                toggle_synctex_mode();
+                break;
+            case StatusBarAction::LockScroll:
+                execute_command(L"toggle_horizontal_scroll_lock");
+                break;
+            case StatusBarAction::ZoomAndProgress:
+                if (button == Qt::RightButton) toggle_thumbnail_grid();
+                else execute_command(L"fit_to_page_width_smart");
+                break;
+            case StatusBarAction::PageNumber:
+                execute_command(L"goto_page_with_page_number");
+                break;
+            case StatusBarAction::None:
+                break;
+        }
+        validate_ui();
+    });
 
     render_widget->stackUnder(status_label);
 

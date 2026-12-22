@@ -1151,6 +1151,25 @@ struct StatusBarSnapshot {
     bool operator==(const StatusBarSnapshot& other) const = default;
 };
 
+enum class StatusBarAction {
+    None,
+    Mode,
+    Document,
+    Highlights,
+    Bookmarks,
+    Portals,
+    SplitPane,
+    History,
+    ColorMode,
+    ColumnMode,
+    TwoPage,
+    SmoothScroll,
+    SyncTeX,
+    LockScroll,
+    ZoomAndProgress,
+    PageNumber,
+};
+
 class StatusBarWidget : public QWidget {
     Q_OBJECT
 public:
@@ -1159,15 +1178,29 @@ public:
     void set_custom_strings(const QString& left_text, const QString& right_text);
     void apply_theme_stylesheet();
 
+signals:
+    void segment_clicked(StatusBarAction action, Qt::MouseButton button);
+
 protected:
     void paintEvent(QPaintEvent* event) override;
+    void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
+    void leaveEvent(QEvent* event) override;
 
 private:
+    struct HitRegion {
+        QRect rect;
+        StatusBarAction action = StatusBarAction::None;
+    };
+
+    StatusBarAction hit_test(QPoint pos) const;
+
     bool custom_mode = false;
     StatusBarSnapshot last_snapshot;
     QString last_custom_left;
     QString last_custom_right;
     QFont bar_font;
+    std::vector<HitRegion> hit_regions;
 };
 
 //QWidget* color3_configurator_ui(MainWidget* main_widget, void* location);

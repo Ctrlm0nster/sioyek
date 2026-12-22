@@ -172,6 +172,22 @@ show_command_hints          1
 which_key_delay_ms          150
 ```
 
+### Status Bar Customization (Neovim Lualine & Format Tokens)
+By default (`status_bar_format` unchanged and `right_status_bar_format` empty), Sioyek renders a segmented Neovim `lualine`-style bar with clickable badges:
+- **Section A / B (left):** active mode (`NORMAL`, `VISUAL` / `V-WORD` / `V-LINE`, `SELECT`, `SEARCH`, `GRID`, `HINT`, `TYPING`, `LINK`/`EDIT`, `DRAW`, `PRESENT`, `RULER`, `DRAG`, `PENDING`, `SPLIT`) and document name. Clicking the mode badge cancels the active mode or opens the command palette; clicking the document badge opens the TOC (right-click: previous documents).
+- **Section C / X (center & right flags):** clickable annotation counts (`H:<n>`, `B:<n>`, `P:<n>`), chapter/search status, live `showcmd` prefix/count keys, split pane (`P1`/`P2`), jump history (`@pos/total`), and active view toggles (`DARK`/`CUSTOM`, `COL <n>`, `2P`, `smooth`, `synctex`, `lock`).
+- **Section Y / Z (far right):** zoom · progress · `HH:mm` clock (left-click: fit width; right-click: thumbnail grid) and page indicator (click to jump to a page).
+
+To replace the segmented bar with custom text strings, set `status_bar_format` and/or `right_status_bar_format`. Supported tokens:
+- Standard document/state tokens: `%{current_page}`, `%{num_pages}`, `%{page_label}`, `%{chapter_name}`, `%{search_results}`, `%{search_progress}`, `%{link_status}`, `%{waiting_for_symbol}`, `%{indexing}`, `%{preview_index}`, `%{synctex}`, `%{drag}`, `%{presentation}`, `%{visual_scroll}`, `%{locked_scroll}`, `%{highlight}`, `%{freehand_drawing}`, `%{closest_bookmark}`, `%{close_portal}`, `%{rect_select}`, `%{point_select}`, `%{custom_message}`, `%{download}`
+- Extended status tokens: `%{time}` (`HH:mm`), `%{zoom}`, `%{progress}`, `%{split_state}`, `%{column_mode}`, `%{two_page_mode}`, `%{color_mode}`
+
+```ini
+# Optional custom plain status bar example (overrides Neovim lualine layout when changed)
+# status_bar_format         [ %{current_page} / %{num_pages} ]%{chapter_name}%{color_mode}%{split_state}
+# right_status_bar_format   %{zoom} | %{progress} | %{time}
+```
+
 ### External Search Providers
 You can configure one-click search engines accessed via keyboard shortcut `s` or middle-clicks:
 
