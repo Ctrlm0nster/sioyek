@@ -1,0 +1,11 @@
+<map id="PdfRenderer::PdfRenderer" name="PdfRenderer::PdfRenderer">
+<area shape="rect" id="Node000001" title="Construct a new PdfRenderer concurrency engine." alt="" coords="5,73,196,98"/>
+<area shape="rect" id="Node000002" href="$classPdfRenderer.html#a6b5833abd80bb22311426c76c450010a" title="Evict least&#45;recently&#45;used page responses exceeding the cache capacity." alt="" coords="245,33,395,73"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="188,70,231,64,232,69,189,75"/>
+<area shape="rect" id="Node000005" href="$classPdfRenderer.html#af3f759bf8a43fc4f150d9ea0a78566a0" title="Notify the GUI of a completed render job." alt="" coords="244,97,396,137"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="189,95,231,102,230,107,188,101"/>
+<area shape="rect" id="Node000003" href="$classPdfRenderer.html#a32b6e7465ea1f732bed0059c74b26778" title="Cancel all queued speculative (lookahead) render requests." alt="" coords="448,5,615,45"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="395,41,434,36,435,41,396,46"/>
+<area shape="rect" id="Node000004" href="$namespaceRenderImages.html#ad7a2328b89e15e92fd95421e8ac4c5ab" title="Remove and release the rasterized image associated with the specified handle." alt="" coords="444,70,619,95"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="396,61,431,66,430,71,395,66"/>
+</map>

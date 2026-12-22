@@ -1,0 +1,9 @@
+<map id="PdfViewWidget" name="PdfViewWidget">
+<area shape="rect" id="Node000001" title="Main document visualization surface rendering PDF geometry via Vulkan QRhi." alt="" coords="100,516,317,1245"/>
+<area shape="rect" id="Node000002" href="$classVulkanCanvas.html" title="Abstract Qt 6 QRhiWidget providing a hardware&#45;accelerated Vulkan presentation canvas." alt="" coords="5,120,217,445"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="143,458,152,515,147,516,137,459"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="66,5,157,71"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="114,85,114,120,109,120,109,85"/>
+<area shape="rect" id="Node000004" href="$structFreehandDrawing.html" title=" " alt="" coords="242,220,370,345"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="299,346,273,500,268,499,293,345"/>
+</map>

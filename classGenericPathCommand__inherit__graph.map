@@ -1,0 +1,13 @@
+<map id="GenericPathCommand" name="GenericPathCommand">
+<area shape="rect" id="Node000001" title=" " alt="" coords="443,499,645,604"/>
+<area shape="rect" id="Node000003" href="$classGotoLoadedDocumentCommand.html" title=" " alt="" coords="5,672,256,837"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="431,588,350,617,269,654,236,674,233,670,267,650,348,612,430,583"/>
+<area shape="rect" id="Node000004" href="$classGotoTableOfContentsCommand.html" title=" " alt="" coords="281,652,525,857"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="502,617,476,653,472,650,498,614"/>
+<area shape="rect" id="Node000005" href="$classOpenDocumentEmbeddedCommand.html" title=" " alt="" coords="549,672,825,837"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="591,614,631,670,627,673,586,617"/>
+<area shape="rect" id="Node000006" href="$classOpenDocumentEmbeddedFromCurrentPathCommand.html" title=" " alt="" coords="849,657,1081,852"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="659,579,748,609,839,650,851,657,848,661,836,654,747,614,657,584"/>
+<area shape="rect" id="Node000002" href="$classCommand.html" title=" " alt="" coords="431,5,657,451"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="547,464,547,498,541,498,541,464"/>
+</map>

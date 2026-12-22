@@ -1,0 +1,97 @@
+<map id="Graphical Class Hierarchy" name="Graphical Class Hierarchy">
+<area shape="rect" id="Node000000" title=" " alt="" coords="5,1033,84,1059"/>
+<area shape="rect" id="Node000001" href="$classAndroidSelector.html" title=" " alt="" coords="185,96,311,121"/>
+<area shape="poly" id="edge347_Node000000_Node000001" title=" " alt="" coords="44,1020,50,830,65,548,77,405,91,280,108,184,119,151,130,131,155,113,185,105,186,110,157,118,134,134,124,153,114,185,96,280,82,406,71,548,56,831,49,1020"/>
+<area shape="rect" id="Node000002" href="$classAnnotationDrawerWidget.html" title=" " alt="" coords="155,145,341,171"/>
+<area shape="poly" id="edge348_Node000000_Node000002" title=" " alt="" coords="44,1019,51,839,67,573,78,438,92,320,109,230,119,199,130,180,153,164,156,168,134,184,124,201,115,231,98,321,84,439,72,573,57,839,49,1020"/>
+<area shape="rect" id="Node000003" href="$classBaseSelectorWidget.html" title=" " alt="" coords="171,195,325,220"/>
+<area shape="poly" id="edge349_Node000000_Node000003" title=" " alt="" coords="43,1019,46,918,57,764,68,675,83,583,103,491,129,402,154,346,183,294,234,219,239,222,188,296,158,349,135,404,108,493,88,584,73,676,62,764,51,918,49,1020"/>
+<area shape="rect" id="Node000009" href="$classConfigUI.html" title=" " alt="" coords="209,416,287,441"/>
+<area shape="poly" id="edge355_Node000000_Node000009" title=" " alt="" coords="43,1019,46,898,57,728,68,641,83,561,103,496,116,470,130,451,147,438,167,429,208,424,209,429,169,434,150,442,134,455,120,473,108,498,88,562,73,642,62,728,51,899,49,1019"/>
+<area shape="rect" id="Node000020" href="$classDrawControlsUI.html" title=" " alt="" coords="186,465,310,491"/>
+<area shape="poly" id="edge366_Node000000_Node000020" title=" " alt="" coords="44,1020,48,908,60,752,71,673,86,600,105,541,117,518,130,500,156,483,185,475,187,480,158,488,134,504,121,521,110,543,91,602,76,674,65,753,53,908,49,1020"/>
+<area shape="rect" id="Node000021" href="$classHighlightButtons.html" title=" " alt="" coords="183,515,313,540"/>
+<area shape="poly" id="edge367_Node000000_Node000021" title=" " alt="" coords="44,1020,50,917,63,776,74,705,89,639,107,586,130,549,154,533,182,525,183,530,156,538,134,553,112,588,94,641,80,706,69,777,55,917,49,1020"/>
+<area shape="rect" id="Node000022" href="$classSearchButtons.html" title=" " alt="" coords="190,564,306,589"/>
+<area shape="poly" id="edge368_Node000000_Node000022" title=" " alt="" coords="45,1019,52,926,67,800,78,736,92,679,109,631,130,599,158,581,189,573,190,579,160,586,134,603,114,634,97,680,83,737,72,801,57,926,50,1020"/>
+<area shape="rect" id="Node000023" href="$classSelectionIndicator.html" title=" " alt="" coords="179,613,317,639"/>
+<area shape="poly" id="edge369_Node000000_Node000023" title=" " alt="" coords="45,1020,54,936,70,824,95,718,111,677,130,648,152,633,178,625,179,630,155,638,134,652,116,679,100,720,75,825,59,936,51,1020"/>
+<area shape="rect" id="Node000024" href="$classStatusBarWidget.html" title=" " alt="" coords="183,663,313,688"/>
+<area shape="poly" id="edge370_Node000000_Node000024" title=" " alt="" coords="46,1019,57,945,74,849,98,758,113,723,130,699,154,683,182,675,183,680,156,688,134,703,118,726,103,760,79,850,62,946,52,1020"/>
+<area shape="rect" id="Node000025" href="$classTouchAudioButtons.html" title=" " alt="" coords="175,712,321,737"/>
+<area shape="poly" id="edge371_Node000000_Node000025" title=" " alt="" coords="43,1019,45,963,57,890,68,851,83,814,104,779,130,748,150,734,173,726,175,731,153,739,134,752,108,782,88,816,73,853,62,891,51,963,48,1020"/>
+<area shape="rect" id="Node000026" href="$classTouchCheckbox.html" title=" " alt="" coords="187,761,309,787"/>
+<area shape="poly" id="edge372_Node000000_Node000026" title=" " alt="" coords="45,1019,50,971,64,911,89,850,108,822,130,797,157,781,186,773,187,778,159,786,134,801,112,825,94,852,69,913,55,972,50,1019"/>
+<area shape="rect" id="Node000027" href="$classTouchCommandSelector.html" title=" " alt="" coords="159,811,337,836"/>
+<area shape="poly" id="edge373_Node000000_Node000027" title=" " alt="" coords="47,1019,56,981,71,934,95,887,111,865,130,847,157,831,159,836,134,851,115,869,100,889,76,936,61,982,52,1020"/>
+<area shape="rect" id="Node000028" href="$classTouchConfigMenu.html" title=" " alt="" coords="180,860,316,885"/>
+<area shape="poly" id="edge374_Node000000_Node000028" title=" " alt="" coords="51,1019,79,957,102,924,130,896,154,883,179,875,180,880,156,888,134,900,106,927,84,959,56,1021"/>
+<area shape="rect" id="Node000029" href="$classTouchCopyOptions.html" title=" " alt="" coords="177,909,319,935"/>
+<area shape="poly" id="edge375_Node000000_Node000029" title=" " alt="" coords="59,1020,88,981,108,961,131,945,175,928,177,933,133,950,112,965,92,985,63,1023"/>
+<area shape="rect" id="Node000030" href="$classTouchDeleteButton.html" title=" " alt="" coords="175,959,321,984"/>
+<area shape="poly" id="edge376_Node000000_Node000030" title=" " alt="" coords="74,1024,131,994,175,981,176,986,133,999,77,1028"/>
+<area shape="rect" id="Node000031" href="$classTouchDrawControls.html" title=" " alt="" coords="175,1008,321,1033"/>
+<area shape="poly" id="edge377_Node000000_Node000031" title=" " alt="" coords="98,1037,174,1027,175,1032,98,1042"/>
+<area shape="rect" id="Node000032" href="$classTouchFilteredSelectWidget.html" title=" " alt="" coords="132,1057,364,1083"/>
+<area shape="poly" id="edge378_Node000000_Node000032" title=" " alt="" coords="98,1050,141,1055,140,1060,98,1055"/>
+<area shape="rect" id="Node000033" href="$classTouchGenericButtons.html" title=" " alt="" coords="169,1107,327,1132"/>
+<area shape="poly" id="edge379_Node000000_Node000033" title=" " alt="" coords="77,1064,133,1093,170,1104,168,1109,131,1098,74,1068"/>
+<area shape="rect" id="Node000034" href="$classTouchHighlightButtons.html" title=" " alt="" coords="164,1156,332,1181"/>
+<area shape="poly" id="edge380_Node000000_Node000034" title=" " alt="" coords="63,1069,92,1108,112,1127,133,1142,164,1156,162,1160,131,1147,108,1131,88,1111,58,1072"/>
+<area shape="rect" id="Node000035" href="$classTouchListView.html" title=" " alt="" coords="191,1205,305,1231"/>
+<area shape="poly" id="edge381_Node000000_Node000035" title=" " alt="" coords="56,1070,83,1133,105,1165,134,1192,161,1206,191,1213,190,1218,159,1211,130,1196,101,1168,79,1135,51,1073"/>
+<area shape="rect" id="Node000036" href="$classTouchMacroEditor.html" title=" " alt="" coords="179,1255,317,1280"/>
+<area shape="poly" id="edge382_Node000000_Node000036" title=" " alt="" coords="52,1072,61,1110,76,1156,100,1203,115,1223,134,1241,155,1254,180,1261,178,1267,153,1259,130,1245,111,1227,95,1206,71,1158,56,1112,47,1073"/>
+<area shape="rect" id="Node000037" href="$classTouchMainMenu.html" title=" " alt="" coords="185,1304,311,1329"/>
+<area shape="poly" id="edge383_Node000000_Node000037" title=" " alt="" coords="50,1073,55,1120,69,1179,94,1240,112,1267,134,1291,158,1305,185,1313,184,1318,155,1310,130,1295,108,1270,89,1242,64,1181,50,1121,44,1073"/>
+<area shape="rect" id="Node000038" href="$classTouchMarkSelector.html" title=" " alt="" coords="175,1353,321,1379"/>
+<area shape="poly" id="edge384_Node000000_Node000038" title=" " alt="" coords="48,1072,50,1129,62,1201,73,1239,88,1276,108,1310,134,1340,153,1353,176,1361,174,1366,151,1358,130,1344,104,1314,83,1279,68,1241,57,1202,45,1129,43,1073"/>
+<area shape="rect" id="Node000039" href="$classTouchPageSelector.html" title=" " alt="" coords="177,1403,319,1428"/>
+<area shape="poly" id="edge385_Node000000_Node000039" title=" " alt="" coords="52,1072,62,1146,79,1242,103,1332,118,1366,134,1389,154,1403,177,1411,176,1416,151,1408,130,1393,113,1369,98,1334,74,1243,56,1147,46,1073"/>
+<area shape="rect" id="Node000040" href="$classTouchRangeSelectUI.html" title=" " alt="" coords="171,1452,325,1477"/>
+<area shape="poly" id="edge386_Node000000_Node000040" title=" " alt="" coords="51,1072,59,1156,75,1266,100,1371,116,1412,134,1439,151,1451,171,1459,169,1464,148,1456,130,1443,111,1414,95,1373,70,1267,54,1157,45,1073"/>
+<area shape="rect" id="Node000041" href="$classTouchRectangleSelectUI.html" title=" " alt="" coords="159,1501,337,1527"/>
+<area shape="poly" id="edge387_Node000000_Node000041" title=" " alt="" coords="50,1072,57,1165,72,1291,83,1354,97,1411,114,1457,134,1488,160,1505,157,1509,130,1492,109,1460,92,1412,78,1355,67,1291,52,1166,45,1073"/>
+<area shape="rect" id="Node000042" href="$classTouchSearchButtons.html" title=" " alt="" coords="171,1551,325,1576"/>
+<area shape="poly" id="edge388_Node000000_Node000042" title=" " alt="" coords="50,1073,55,1175,69,1315,80,1386,94,1450,112,1503,134,1538,151,1550,172,1558,170,1563,149,1555,130,1541,107,1505,89,1452,75,1387,64,1316,50,1176,44,1073"/>
+<area shape="rect" id="Node000043" href="$classTouchSettings.html" title=" " alt="" coords="192,1600,304,1625"/>
+<area shape="poly" id="edge389_Node000000_Node000043" title=" " alt="" coords="49,1072,53,1184,66,1339,76,1417,91,1489,110,1548,121,1570,134,1587,161,1604,192,1611,191,1616,159,1609,130,1591,117,1573,105,1550,86,1491,71,1418,60,1339,48,1184,44,1072"/>
+<area shape="rect" id="Node000044" href="$classTouchSlider.html" title=" " alt="" coords="200,1649,296,1675"/>
+<area shape="poly" id="edge390_Node000000_Node000044" title=" " alt="" coords="49,1073,51,1193,62,1363,73,1450,88,1528,108,1593,120,1618,134,1636,148,1647,164,1655,200,1661,199,1667,163,1660,145,1652,130,1640,116,1620,103,1595,83,1530,68,1450,57,1363,46,1193,43,1073"/>
+<area shape="rect" id="Node000045" href="$classTouchTextEdit.html" title=" " alt="" coords="193,1699,303,1724"/>
+<area shape="poly" id="edge391_Node000000_Node000045" title=" " alt="" coords="48,1073,50,1202,59,1387,70,1481,85,1568,106,1638,119,1665,134,1686,146,1696,161,1703,193,1710,192,1715,159,1708,143,1700,130,1689,115,1668,101,1640,80,1569,65,1482,54,1387,44,1202,43,1073"/>
+<area shape="rect" id="Node000046" href="$classTouchTextSelectionButtons.html" title=" " alt="" coords="150,1748,346,1773"/>
+<area shape="poly" id="edge392_Node000000_Node000046" title=" " alt="" coords="48,1073,48,1211,56,1410,67,1513,82,1607,104,1683,118,1713,134,1735,151,1748,148,1752,130,1739,114,1715,99,1685,77,1608,61,1514,51,1411,42,1211,43,1073"/>
+<area shape="rect" id="Node000047" href="$classWhichKeyWidget.html" title=" " alt="" coords="182,1797,314,1823"/>
+<area shape="poly" id="edge393_Node000000_Node000047" title=" " alt="" coords="50,1072,59,1229,76,1456,102,1669,117,1744,125,1769,134,1784,156,1800,183,1808,181,1813,154,1805,130,1788,121,1772,112,1746,96,1670,71,1457,54,1230,45,1073"/>
+<area shape="rect" id="Node000004" href="$classCommandSelector.html" title=" " alt="" coords="459,5,601,31"/>
+<area shape="poly" id="edge350_Node000003_Node000004" title=" " alt="" coords="337,195,362,180,376,164,383,147,385,112,388,75,395,57,410,40,433,26,458,18,459,23,435,31,414,44,400,60,393,77,391,112,388,148,380,167,366,184,339,200"/>
+<area shape="rect" id="Node000005" href="$classFileSelector.html" title=" " alt="" coords="481,55,579,80"/>
+<area shape="poly" id="edge351_Node000003_Node000005" title=" " alt="" coords="337,194,362,180,373,170,379,159,385,137,392,113,399,102,410,90,444,74,480,66,481,71,446,79,414,95,403,105,397,115,391,138,384,161,377,173,366,184,339,198"/>
+<area shape="rect" id="Node000006" href="$classFilteredSelectTableWindowClass.html" title=" " alt="" coords="431,105,629,145"/>
+<area shape="poly" id="edge352_Node000003_Node000006" title=" " alt="" coords="334,189,363,180,387,167,411,154,445,142,447,147,413,159,389,172,365,184,335,194"/>
+<area shape="rect" id="Node000007" href="$classFilteredSelectWindowClass.html" title=" " alt="" coords="412,169,648,195"/>
+<area shape="poly" id="edge353_Node000003_Node000007" title=" " alt="" coords="338,197,411,190,412,195,339,202"/>
+<area shape="rect" id="Node000008" href="$classFilteredTreeSelect.html" title=" " alt="" coords="442,219,618,244"/>
+<area shape="poly" id="edge354_Node000003_Node000008" title=" " alt="" coords="339,212,442,221,441,227,338,218"/>
+<area shape="rect" id="Node000010" href="$classAudioUI.html" title=" " alt="" coords="493,268,567,293"/>
+<area shape="poly" id="edge356_Node000009_Node000010" title=" " alt="" coords="270,404,330,352,369,325,411,302,453,288,493,281,494,286,454,294,413,307,372,330,333,357,273,408"/>
+<area shape="rect" id="Node000011" href="$classBoolConfigUI.html" title=" " alt="" coords="477,317,583,343"/>
+<area shape="poly" id="edge357_Node000009_Node000011" title=" " alt="" coords="284,407,342,379,411,351,476,336,477,341,413,357,345,383,286,412"/>
+<area shape="rect" id="Node000012" href="$classColor3ConfigUI.html" title=" " alt="" coords="471,367,589,392"/>
+<area shape="poly" id="edge358_Node000009_Node000012" title=" " alt="" coords="300,417,470,387,471,392,301,422"/>
+<area shape="rect" id="Node000013" href="$classColor4ConfigUI.html" title=" " alt="" coords="471,416,589,441"/>
+<area shape="poly" id="edge359_Node000009_Node000013" title=" " alt="" coords="300,426,470,426,470,431,300,431"/>
+<area shape="rect" id="Node000014" href="$classFloatConfigUI.html" title=" " alt="" coords="475,465,585,491"/>
+<area shape="poly" id="edge360_Node000009_Node000014" title=" " alt="" coords="301,435,475,466,474,471,300,440"/>
+<area shape="rect" id="Node000015" href="$classIntConfigUI.html" title=" " alt="" coords="483,515,577,540"/>
+<area shape="poly" id="edge361_Node000009_Node000015" title=" " alt="" coords="301,430,334,437,365,450,381,463,390,476,399,488,413,500,448,513,483,521,482,526,446,519,411,504,395,492,386,479,377,466,363,455,332,443,300,435"/>
+<area shape="rect" id="Node000016" href="$classMacroConfigUI.html" title=" " alt="" coords="471,564,589,589"/>
+<area shape="poly" id="edge362_Node000009_Node000016" title=" " alt="" coords="301,427,335,434,366,451,378,463,385,476,391,501,396,526,403,538,414,549,441,564,472,572,470,577,439,569,410,553,398,541,391,528,385,503,380,477,373,466,362,455,333,439,300,432"/>
+<area shape="rect" id="Node000017" href="$classPageSelectorUI.html" title=" " alt="" coords="470,613,590,639"/>
+<area shape="poly" id="edge363_Node000009_Node000017" title=" " alt="" coords="302,426,335,433,366,451,381,469,389,488,391,526,393,564,400,582,414,599,440,614,470,622,469,628,438,619,410,603,395,584,387,565,385,527,383,489,376,472,362,455,333,438,300,431"/>
+<area shape="rect" id="Node000018" href="$classRangeConfigUI.html" title=" " alt="" coords="471,663,589,688"/>
+<area shape="poly" id="edge364_Node000009_Node000018" title=" " alt="" coords="301,425,335,432,352,440,366,451,384,475,392,501,393,526,391,552,388,577,389,601,396,625,414,648,440,665,471,672,470,678,438,669,410,652,392,627,384,602,383,576,385,551,388,526,387,502,380,478,362,455,349,445,333,438,300,430"/>
+<area shape="rect" id="Node000019" href="$classRectangleConfigUI.html" title=" " alt="" coords="459,712,601,737"/>
+<area shape="poly" id="edge365_Node000009_Node000019" title=" " alt="" coords="301,425,335,432,352,440,366,451,388,482,396,514,396,545,391,577,386,608,385,639,393,669,414,699,435,713,459,721,458,726,432,718,410,703,388,671,380,640,380,608,385,576,390,545,391,514,383,484,362,455,349,444,334,437,300,430"/>
+</map>

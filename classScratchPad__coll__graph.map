@@ -1,0 +1,18 @@
+<map id="ScratchPad" name="ScratchPad">
+<area shape="rect" id="Node000001" title=" " alt="" coords="421,1229,659,1573"/>
+<area shape="rect" id="Node000002" href="$classDocumentView.html" title=" " alt="" coords="434,531,646,1180"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="543,1194,543,1229,537,1229,537,1194"/>
+<area shape="rect" id="Node000003" title=" " alt="" coords="5,5,72,71"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="30,85,18,160,11,256,13,308,19,360,31,411,50,459,85,518,128,573,176,623,229,669,283,710,336,745,435,802,433,807,334,750,280,714,225,673,173,627,124,576,81,521,46,461,26,412,14,361,8,308,6,256,13,159,25,84"/>
+<area shape="rect" id="Node000007" href="$classDocument.html" title="Thread&#45;safe document model managing MuPDF structures, layout geometry, and annotations." alt="" coords="60,125,276,455"/>
+<area shape="poly" id="edge7_Node000007_Node000003" title=" " alt="" coords="64,82,85,124,81,126,59,84"/>
+<area shape="rect" id="Node000004" href="$classDatabaseManager.html" title=" " alt="" coords="300,143,524,437"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="448,437,465,514,460,515,443,438"/>
+<area shape="rect" id="Node000005" href="$classDocumentManager.html" title=" " alt="" coords="548,120,788,460"/>
+<area shape="poly" id="edge4_Node000002_Node000005" title=" " alt="" coords="632,461,620,515,615,514,627,460"/>
+<area shape="rect" id="Node000006" href="$classCachedChecksummer.html" title=" " alt="" coords="812,217,1025,363"/>
+<area shape="poly" id="edge5_Node000002_Node000006" title=" " alt="" coords="874,364,780,508,658,688,653,685,775,505,870,361"/>
+<area shape="poly" id="edge6_Node000002_Node000007" title=" " alt="" coords="278,453,427,678,423,681,274,456"/>
+<area shape="rect" id="Node000008" href="$structVirtualPos.html" title=" " alt="" coords="1049,247,1129,333"/>
+<area shape="poly" id="edge8_Node000002_Node000008" title=" " alt="" coords="1086,333,1070,396,1057,430,1040,461,1000,514,955,564,907,611,856,654,755,730,662,790,659,785,752,726,853,650,903,607,951,560,996,511,1035,459,1052,428,1065,395,1081,332"/>
+</map>

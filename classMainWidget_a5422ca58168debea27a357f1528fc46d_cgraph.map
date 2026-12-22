@@ -1,0 +1,30 @@
+<map id="MainWidget::schedule_which_key_popup" name="MainWidget::schedule_which_key_popup">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,201,172,241"/>
+<area shape="rect" id="Node000002" href="$classMainWidget.html#aa7b04e7b59890b259bf44a19d5253e0b" title=" " alt="" coords="457,5,665,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="129,199,271,131,454,55,475,47,477,52,456,60,273,136,131,204"/>
+<area shape="rect" id="Node000003" href="$classMainWidget.html#acb9d1695773ce672f3b191e84bc043f4" title=" " alt="" coords="220,229,407,269"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="172,229,207,233,206,239,172,234"/>
+<area shape="poly" id="edge9_Node000003_Node000002" title=" " alt="" coords="328,227,404,127,425,88,435,72,453,55,461,50,464,54,456,59,439,75,430,91,409,129,333,231"/>
+<area shape="rect" id="Node000004" href="$classInputHandler.html#a5d791da4f8cd5928d83e760e9a419a4b" title=" " alt="" coords="467,69,655,109"/>
+<area shape="poly" id="edge3_Node000003_Node000004" title=" " alt="" coords="330,227,381,174,416,144,453,119,466,112,469,117,456,124,419,149,385,177,333,231"/>
+<area shape="rect" id="Node000005" href="$classInputHandler.html#a9557e8275b0e4b60f66e88eddf6dc062" title=" " alt="" coords="471,133,651,173"/>
+<area shape="poly" id="edge4_Node000003_Node000005" title=" " alt="" coords="354,227,454,183,475,175,477,180,456,188,356,232"/>
+<area shape="rect" id="Node000008" href="$classMainWidget.html#abe556d72126e31bb0df16a66c961d533" title=" " alt="" coords="480,197,643,237"/>
+<area shape="poly" id="edge10_Node000003_Node000008" title=" " alt="" coords="406,235,466,227,467,232,407,240"/>
+<area shape="rect" id="Node000009" href="$classInputHandler.html#ab3cba7a3d3b5b948d97cd496b7734605" title=" " alt="" coords="487,261,636,301"/>
+<area shape="poly" id="edge11_Node000003_Node000009" title=" " alt="" coords="407,259,473,267,472,273,406,264"/>
+<area shape="rect" id="Node000010" href="$classPdfViewWidget.html#aad183a4dc1629b2efe31c8380816b09d" title=" " alt="" coords="455,325,668,365"/>
+<area shape="poly" id="edge12_Node000003_Node000010" title=" " alt="" coords="356,267,456,311,477,318,475,323,454,316,354,272"/>
+<area shape="rect" id="Node000011" href="$classMainWidget.html#a27e366776f5d991161b4e6045847f352" title=" " alt="" coords="474,389,649,429"/>
+<area shape="poly" id="edge13_Node000003_Node000011" title=" " alt="" coords="333,268,385,321,419,350,456,375,469,382,466,386,453,380,416,354,381,325,330,272"/>
+<area shape="rect" id="Node000012" href="$classWhichKeyWidget.html#a21ba94dd3c8fb6c1df8f84dec6ec2887" title=" " alt="" coords="481,453,641,493"/>
+<area shape="poly" id="edge14_Node000003_Node000012" title=" " alt="" coords="326,268,345,305,374,351,411,399,456,439,470,447,467,452,453,443,407,402,370,354,341,308,321,271"/>
+<area shape="rect" id="Node000013" href="$classMainWidget.html#af254ff7a8a65b0d3e9f621654ed49aae" title=" " alt="" coords="465,517,657,557"/>
+<area shape="poly" id="edge15_Node000003_Node000013" title=" " alt="" coords="322,269,338,316,365,380,404,446,428,477,456,503,463,508,460,512,453,507,425,480,400,449,360,382,333,318,317,270"/>
+<area shape="rect" id="Node000006" href="$input_8cpp.html#af87404a42948c7c5244e690ac35c3fd2" title=" " alt="" coords="716,93,912,133"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="651,136,702,128,703,134,652,142"/>
+<area shape="rect" id="Node000007" href="$input_8cpp.html#abc9c4ea9d80f358811ae6d1f1d2f80d3" title=" " alt="" coords="723,182,905,207"/>
+<area shape="poly" id="edge7_Node000005_Node000007" title=" " alt="" coords="652,165,723,177,722,182,651,171"/>
+<area shape="poly" id="edge6_Node000006_Node000006" title=" " alt="" coords="767,94,765,84,772,74,789,69,814,67,843,70,859,77,857,82,842,75,814,72,790,74,775,79,770,85,772,92"/>
+<area shape="poly" id="edge8_Node000007_Node000007" title=" " alt="" coords="773,184,765,174,769,164,786,158,814,155,849,159,859,164,863,170,859,173,856,168,848,164,814,161,787,163,773,168,770,173,777,180"/>
+</map>

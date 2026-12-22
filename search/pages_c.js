@@ -1,0 +1,26 @@
+var searchData=
+[
+  ['bar_20customization_20neovim_20lualine_20format_20tokens_0',['Status Bar Customization (Neovim Lualine &amp;amp; Format Tokens)',['../md_docs_2configuration.html#autotoc_md89',1,'']]],
+  ['based_20cache_20invalidation_1',['4. Epoch-Based Cache Invalidation',['../md_docs_2architecture.html#sec-epoch',1,'']]],
+  ['battery_20life_2',['🖤 5. Pure Black OLED (True Deep Black for High Battery Life)',['../md_docs_2configuration.html#autotoc_md84',1,'']]],
+  ['behavior_3',['Startup &amp;amp; Window Behavior',['../md_docs_2configuration.html#autotoc_md88',1,'']]],
+  ['benchmarking_20fixtures_4',['5. Benchmarking &amp;amp; Fixtures',['../md_BUILDING.html#autotoc_md163',1,'']]],
+  ['black_20for_20high_20battery_20life_5',['🖤 5. Pure Black OLED (True Deep Black for High Battery Life)',['../md_docs_2configuration.html#autotoc_md84',1,'']]],
+  ['black_20oled_20true_20deep_20black_20for_20high_20battery_20life_6',['🖤 5. Pure Black OLED (True Deep Black for High Battery Life)',['../md_docs_2configuration.html#autotoc_md84',1,'']]],
+  ['blending_7',['5. Transparent Vector Overlay Blending',['../md_docs_2architecture.html#sec-overlay',1,'']]],
+  ['blurry_20text_20on_20fractional_20displays_20125_20150_20175_8',['Blurry Text on Fractional Displays (125%, 150%, 175%)',['../md_docs_2troubleshooting.html#autotoc_md126',1,'']]],
+  ['blush_20clean_9',['❄️ 2. Nord (Arctic, North-Blush Clean)',['../md_docs_2configuration.html#autotoc_md81',1,'']]],
+  ['bookmarks_10',['Bookmarks',['../md_docs_2user-guide.html#autotoc_md49',1,'2. Searchable Text Bookmarks'],['../md_docs_2keybindings.html#marks--bookmarks',1,'Marks &amp;amp; Bookmarks']]],
+  ['bookmarks_20_3a_11',['Safe Cache Reset (Preserves your highlights, marks, and bookmarks):',['../md_docs_2troubleshooting.html#autotoc_md135',1,'']]],
+  ['bookmarks_20reading_20positions_20_3a_12',['User Data Storage (Highlights, Bookmarks, Reading Positions):',['../md_docs_2troubleshooting.html#autotoc_md136',1,'']]],
+  ['bookmarks_3a_20your_20reading_20memory_13',['7. Marks &amp;amp; Bookmarks: Your Reading Memory',['../md_docs_2user-guide.html#sec-marks',1,'']]],
+  ['build_14',['1. Development &amp;amp; Build',['../md_BUILDING.html#autotoc_md158',1,'']]],
+  ['build_20and_20run_15',['Build and run',['../md_BUILDING.html#autotoc_md156',1,'']]],
+  ['build_20failures_16',['6. Missing Submodules or Build Failures',['../md_docs_2troubleshooting.html#sec-missing-submodules',1,'']]],
+  ['build_20run_17',['3. Build &amp;amp; Run',['../index.html#autotoc_md7',1,'']]],
+  ['build_20the_20reader_20with_20cmake_20and_20ninja_18',['Build the reader with CMake and Ninja',['../md_docs_2troubleshooting.html#autotoc_md139',1,'']]],
+  ['build_20without_20installing_19',['Build without installing',['../md_PACKAGING.html#autotoc_md179',1,'']]],
+  ['building_20and_20maintaining_20sioyek_20on_20arch_20linux_20',['Building and maintaining Sioyek on Arch Linux',['../md_BUILDING.html',1,'']]],
+  ['builds_21',['Hardened and sanitizer builds',['../md_BUILDING.html#autotoc_md177',1,'']]],
+  ['busy_20polling_22',['3.1 Eliminating Busy Polling',['../md_docs_2architecture.html#autotoc_md148',1,'']]]
+];

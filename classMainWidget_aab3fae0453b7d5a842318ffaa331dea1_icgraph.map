@@ -1,0 +1,23 @@
+<map id="MainWidget::return_to_last_visual_mark" name="MainWidget::return_to_last_visual_mark">
+<area shape="rect" id="Node000001" title=" " alt="" coords="527,138,687,178"/>
+<area shape="rect" id="Node000002" href="$classMainWidget.html#ab42fd73669cbeb0417787214e94565ac" title=" " alt="" coords="294,55,473,80"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="543,135,415,83,417,78,545,130"/>
+<area shape="rect" id="Node000005" href="$classMainWidget.html#a49169009ea3b7e62cb793399cccc462a" title=" " alt="" coords="307,138,459,178"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="513,161,459,161,459,155,513,155"/>
+<area shape="rect" id="Node000008" href="$classMainWidget.html#a3291bc50028c82edd7a6ee1caea550aa" title=" " alt="" coords="288,234,479,274"/>
+<area shape="poly" id="edge7_Node000001_Node000008" title=" " alt="" coords="548,186,432,236,430,231,546,181"/>
+<area shape="rect" id="Node000003" href="$classSearchCommand.html#a6c9d4498f37582c30afe7aafe16a5ed2" title=" " alt="" coords="19,5,226,31"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="302,55,190,33,191,28,303,49"/>
+<area shape="rect" id="Node000004" href="$classGotoMark.html#aec61ae707d425611ac2e39e16daaf225" title=" " alt="" coords="49,55,196,80"/>
+<area shape="poly" id="edge3_Node000002_Node000004" title=" " alt="" coords="280,70,196,70,196,65,280,65"/>
+<area shape="rect" id="Node000006" href="$classMainWidget.html#a48ae6c49931be9590a2edda847dadad3" title=" " alt="" coords="11,104,235,129"/>
+<area shape="poly" id="edge5_Node000005_Node000006" title=" " alt="" coords="293,146,203,132,204,127,294,141"/>
+<area shape="rect" id="Node000007" href="$classMainWidget.html#a2d1fe0808150002e7cf4b2af8a1202cd" title=" " alt="" coords="21,154,225,194"/>
+<area shape="poly" id="edge6_Node000005_Node000007" title=" " alt="" coords="294,166,225,170,225,165,293,161"/>
+<area shape="rect" id="Node000009" href="$classMoveVisualMarkDownCommand.html#a5666a2f1049a01c2f5808a4cf7b6bdc4" title=" " alt="" coords="5,218,240,258"/>
+<area shape="poly" id="edge8_Node000008_Node000009" title=" " alt="" coords="274,250,240,248,241,243,274,245"/>
+<area shape="rect" id="Node000010" href="$classMoveVisualMarkUpCommand.html#a086d1790566b208d3f357d2d3ca82cc3" title=" " alt="" coords="15,282,231,322"/>
+<area shape="poly" id="edge9_Node000008_Node000010" title=" " alt="" coords="275,277,232,285,231,279,274,271"/>
+<area shape="rect" id="Node000011" href="$classMainWidget.html#a90ee19ed3124206e464a05af4c3f5a60" title=" " alt="" coords="31,347,215,372"/>
+<area shape="poly" id="edge10_Node000008_Node000011" title=" " alt="" coords="342,284,295,312,241,336,199,349,197,344,239,332,292,307,339,279"/>
+</map>

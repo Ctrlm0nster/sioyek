@@ -1,0 +1,11 @@
+<map id="GenericVisibleAnnotationCommand" name="GenericVisibleAnnotationCommand">
+<area shape="rect" id="Node000001" title=" " alt="" coords="175,861,377,1100"/>
+<area shape="rect" id="Node000004" href="$classDeleteVisibleAnnotationCommand.html" title=" " alt="" coords="5,1148,269,1268"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="198,1113,176,1149,171,1146,194,1110"/>
+<area shape="rect" id="Node000005" href="$classEditVisibleAnnotationCommand.html" title=" " alt="" coords="293,1148,539,1268"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="359,1110,382,1146,377,1149,355,1113"/>
+<area shape="rect" id="Node000002" href="$classGenericVisibleSelectCommand.html" title=" " alt="" coords="156,499,396,813"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="279,827,279,861,273,861,273,827"/>
+<area shape="rect" id="Node000003" href="$classCommand.html" title=" " alt="" coords="163,5,389,451"/>
+<area shape="poly" id="edge2_Node000002_Node000003" title=" " alt="" coords="279,464,279,499,273,499,273,464"/>
+</map>

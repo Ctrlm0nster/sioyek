@@ -1,0 +1,22 @@
+<map id="Document::get_pdf_annotations" name="Document::get_pdf_annotations">
+<area shape="rect" id="Node000001" title=" " alt="" coords="5,143,236,169"/>
+<area shape="rect" id="Node000002" href="$classDocument.html#a66caf693ee3c3c8ca06881d325325c1f" title=" " alt="" coords="294,5,457,45"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="139,141,201,100,283,55,299,48,301,53,285,60,204,105,142,145"/>
+<area shape="rect" id="Node000003" href="$utils_8cpp.html#a6e89a639f38de21728d40941bd591138" title=" " alt="" coords="284,94,467,119"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="186,141,295,119,296,125,187,146"/>
+<area shape="rect" id="Node000005" href="$classDocument.html#a2f79df9ddd1b39e93b5dfb1dbef13ec3" title="Get total number of pages in the document." alt="" coords="289,143,461,169"/>
+<area shape="poly" id="edge6_Node000001_Node000005" title=" " alt="" coords="236,153,276,153,276,159,236,159"/>
+<area shape="rect" id="Node000006" href="$classDocument.html#ae6bee700c4b9d022a6b41b367635dd65" title=" " alt="" coords="289,217,462,242"/>
+<area shape="poly" id="edge7_Node000001_Node000006" title=" " alt="" coords="167,166,318,210,316,215,165,171"/>
+<area shape="rect" id="Node000008" href="$utils_8cpp.html#ae4a600b735b5ca32d9f2aca75bbdeff2" title=" " alt="" coords="324,290,427,315"/>
+<area shape="poly" id="edge11_Node000001_Node000008" title=" " alt="" coords="144,167,285,252,338,281,336,286,283,257,141,171"/>
+<area shape="poly" id="edge3_Node000003_Node000003" title=" " alt="" coords="338,96,330,86,335,76,350,70,375,67,407,71,419,81,416,85,405,76,375,73,351,75,338,80,336,85,342,92"/>
+<area shape="rect" id="Node000004" href="$utils_8cpp.html#a9d86d2965ddae007d0210dd2fb38dae1" title=" " alt="" coords="515,94,689,119"/>
+<area shape="poly" id="edge4_Node000003_Node000004" title=" " alt="" coords="467,104,501,104,501,109,467,109"/>
+<area shape="poly" id="edge5_Node000004_Node000004" title=" " alt="" coords="565,96,557,86,561,76,577,70,602,67,634,71,646,81,643,85,632,76,602,73,578,75,565,80,562,85,569,92"/>
+<area shape="poly" id="edge10_Node000006_Node000006" title=" " alt="" coords="338,218,330,208,335,198,350,192,375,190,407,194,419,203,416,207,405,199,375,195,351,197,338,202,336,208,342,215"/>
+<area shape="rect" id="Node000007" href="$coordinates_8cpp.html#ab957db4fd94337118bcb0d0928b994c1" title=" " alt="" coords="540,217,664,242"/>
+<area shape="poly" id="edge8_Node000006_Node000007" title=" " alt="" coords="463,227,526,227,526,232,463,232"/>
+<area shape="poly" id="edge9_Node000007_Node000007" title=" " alt="" coords="565,218,557,208,561,198,577,192,602,190,634,194,646,203,643,207,632,199,602,195,578,197,565,202,562,208,569,215"/>
+<area shape="poly" id="edge12_Node000008_Node000008" title=" " alt="" coords="338,292,330,282,335,272,350,266,375,263,407,267,419,277,416,281,405,272,375,269,351,271,338,276,336,281,342,288"/>
+</map>

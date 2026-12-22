@@ -1,0 +1,13 @@
+<map id="GenericWaitCommand" name="GenericWaitCommand">
+<area shape="rect" id="Node000001" title=" " alt="" coords="370,499,595,724"/>
+<area shape="rect" id="Node000003" href="$classWaitCommand.html" title=" " alt="" coords="5,772,184,917"/>
+<area shape="poly" id="edge2_Node000001_Node000003" title=" " alt="" coords="359,681,197,774,186,782,183,777,195,770,356,676"/>
+<area shape="rect" id="Node000004" href="$classWaitForIndexingToFinishCommand.html" title=" " alt="" coords="209,782,471,907"/>
+<area shape="poly" id="edge3_Node000001_Node000004" title=" " alt="" coords="409,737,380,783,376,780,404,734"/>
+<area shape="rect" id="Node000005" href="$classWaitForRendersToFinishCommand.html" title=" " alt="" coords="495,772,755,917"/>
+<area shape="poly" id="edge4_Node000001_Node000005" title=" " alt="" coords="561,735,583,770,579,773,557,737"/>
+<area shape="rect" id="Node000006" href="$classWaitForSearchToFinishCommand.html" title=" " alt="" coords="780,792,1031,897"/>
+<area shape="poly" id="edge5_Node000001_Node000006" title=" " alt="" coords="609,678,812,790,810,794,606,683"/>
+<area shape="rect" id="Node000002" href="$classCommand.html" title=" " alt="" coords="370,5,595,451"/>
+<area shape="poly" id="edge1_Node000001_Node000002" title=" " alt="" coords="485,464,485,498,480,498,480,464"/>
+</map>
